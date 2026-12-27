@@ -99,14 +99,10 @@ fn decode(data: &[u8]) -> Result<String, ImportError> {
 }
 
 fn encoding_rs_windows1250(data: &[u8]) -> Option<String> {
-    // Windows-1250: bytes 0x80-0xFF map to Unicode. Simple manual mapping for common chars.
-    // Use encoding_rs if available, otherwise a minimal subset.
-    // For now: try lossy conversion via latin-1 then remap Windows-1250 specific range.
-    let mut result = String::with_capacity(data.len());
-    for &b in data {
-        result.push(windows1250_to_char(b));
-    }
-    Some(result)
+    // Bajt nieokreślony w Windows-1250 -> None, jak Foundation; `decode` próbuje wtedy ISO-Latin-1.
+    data.iter()
+        .map(|&b| Some(windows1250_to_char(b)).filter(|&c| c != '\u{FFFD}'))
+        .collect()
 }
 
 fn encoding_rs_iso_latin_1(data: &[u8]) -> Option<String> {
@@ -490,6 +486,13 @@ mod tests {
         let bytes = [b't', 0xEA, b't', b'n', b'o'];
         let text = decode(&bytes).unwrap();
         assert_eq!(text, "tętno");
+    }
+
+    #[test]
+    fn decode_falls_back_to_latin1_on_undefined_cp1250_byte() {
+        for b in [0x81u8, 0x83, 0x88, 0x90, 0x98] {
+            assert_eq!(decode(&[0xEA, b]).unwrap(), format!("ê{}", b as char));
+        }
     }
 
     #[test]

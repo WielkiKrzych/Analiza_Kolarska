@@ -115,15 +115,15 @@ final class AKCoreFFIRegressionTests: XCTestCase {
             .appendingPathComponent("core-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
-        let url = dir.appendingPathComponent("tetno-cp1250.csv")
+        let url = dir.appendingPathComponent("tętno-cp1250.csv")
         try data.write(to: url)
 
         let ride = try RideImporter.load(url)
         XCTAssertEqual(ride["hr"], [93.0, 95.0])
-        XCTAssertEqual(ride.name, "tetno-cp1250.csv")
+        XCTAssertEqual(ride.name, "tętno-cp1250.csv")
 
         let akRide = try akImportCSV(path: url.path)
-        XCTAssertEqual(akRide.name, "tetno-cp1250.csv")
+        XCTAssertEqual(akRide.name, "tętno-cp1250.csv")
         XCTAssertEqual(akRide.allColumns()["tętno"] ?? [], [93.0, 95.0])
     }
 

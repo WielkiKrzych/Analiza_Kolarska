@@ -782,7 +782,7 @@ pub fn fit_least_squares(
 ) -> Option<Vec<f64>> {
     let n = x.len();
     let m = initial.len();
-    if n < m || m == 0 {
+    if n < m || m == 0 || y.len() != n {
         return None;
     }
     let mut p: Vec<f64> = Vec::with_capacity(m);
@@ -1168,6 +1168,15 @@ mod tests {
         let (a, _b, c) = result.unwrap();
         assert!((a - (-2.0)).abs() < 1.0);
         assert!((c - 5.0).abs() < 1.0);
+    }
+
+    #[test]
+    fn curve_fit_length_mismatch_returns_none() {
+        let long = [0.0, 1.0, 2.0, 3.0, 4.0];
+        let short = [1.0, 2.0, 3.0];
+        assert!(curve_fit_exp(&long, &short).is_none());
+        assert!(curve_fit_exp(&short, &long).is_none());
+        assert!(curve_fit_mono_exponential(&long, &short, 1.0).is_none());
     }
 
     #[test]
