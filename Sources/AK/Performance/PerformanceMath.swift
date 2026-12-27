@@ -3,14 +3,16 @@ import SwiftUI
 
 /// Numerical helpers shared by the Performance module.
 /// Mirrors pandas/numpy/scipy semantics used by the Python reference implementation.
+///
+/// Computation-heavy functions delegate to the Rust core via C ABI FFI
+/// (see `AKCoreFFI.swift`). All call sites in the codebase remain unchanged.
 enum AKPerfMath {
 
     // MARK: - Python-style rounding / formatting
 
     static func pyRound(_ value: Double, _ digits: Int = 0) -> Double {
         if !value.isFinite { return value }
-        let factor = pow(10.0, Double(digits))
-        return (value * factor).rounded(.toNearestOrEven) / factor
+        return akStatsPyRound(value, digits: digits)
     }
 
     static func formatFixed(_ value: Double, _ digits: Int) -> String {
@@ -42,67 +44,32 @@ enum AKPerfMath {
     }
 
     static func nanMean(_ values: [Double]) -> Double {
-        var sum = 0.0
-        var count = 0
-        for v in values where v.isFinite {
-            sum += v
-            count += 1
-        }
-        return count > 0 ? sum / Double(count) : Double.nan
+        akStatsMean(values)
     }
 
     static func nanSum(_ values: [Double]) -> Double {
-        var sum = 0.0
-        for v in values where v.isFinite { sum += v }
-        return sum
+        akStatsNanSum(values)
     }
 
     static func nanMin(_ values: [Double]) -> Double {
-        var result = Double.nan
-        for v in values where v.isFinite {
-            if result.isNaN || v < result { result = v }
-        }
-        return result
+        akStatsNanMin(values)
     }
 
     static func nanMax(_ values: [Double]) -> Double {
-        var result = Double.nan
-        for v in values where v.isFinite {
-            if result.isNaN || v > result { result = v }
-        }
-        return result
+        akStatsNanMax(values)
     }
 
     static func nanVariance(_ values: [Double], ddof: Int) -> Double {
-        let finite = finiteValues(values)
-        let n = finite.count
-        if n - ddof <= 0 { return Double.nan }
-        let mean = finite.reduce(0.0, +) / Double(n)
-        var sumSq = 0.0
-        for v in finite {
-            let d = v - mean
-            sumSq += d * d
-        }
-        return sumSq / Double(n - ddof)
+        akStatsNanVariance(values, ddof: ddof)
     }
 
     static func nanStd(_ values: [Double], ddof: Int) -> Double {
-        let variance = nanVariance(values, ddof: ddof)
-        return variance.isNaN ? Double.nan : sqrt(max(0.0, variance))
+        akStatsNanStd(values, ddof: ddof)
     }
 
     /// numpy/pandas linear-interpolated quantile (0...1), ignores NaN values.
     static func quantile(_ values: [Double], _ p: Double) -> Double {
-        let finite = finiteValues(values).sorted()
-        guard !finite.isEmpty else { return Double.nan }
-        if finite.count == 1 { return finite[0] }
-        let clamped = min(1.0, max(0.0, p))
-        let pos = clamped * Double(finite.count - 1)
-        let low = Int(floor(pos))
-        let high = Int(ceil(pos))
-        if low == high { return finite[low] }
-        let frac = pos - Double(low)
-        return finite[low] + (finite[high] - finite[low]) * frac
+        akStatsQuantile(values, p)
     }
 
     static func percentile(_ values: [Double], _ p: Double) -> Double {
@@ -120,36 +87,16 @@ enum AKPerfMath {
     /// [i-window+1+offset ... i+offset] clipped to array bounds. NaNs are skipped
     /// when counting towards `minPeriods` (the mean divides by the finite count).
     static func rollingMean(_ values: [Double], window: Int, minPeriods: Int, center: Bool = false) -> [Double] {
-        let n = values.count
-        guard window > 0, n > 0 else {
-            return Array(repeating: Double.nan, count: n)
-        }
-        let offset = center ? (window - 1) / 2 : 0
-        var result = Array(repeating: Double.nan, count: n)
-        for i in 0..<n {
-            let start = max(0, i - window + 1 + offset)
-            let end = min(n - 1, i + offset)
-            if start > end { continue }
-            var sum = 0.0
-            var count = 0
-            for j in start...end {
-                let v = values[j]
-                if v.isFinite {
-                    sum += v
-                    count += 1
-                }
-            }
-            if count >= minPeriods && count > 0 {
-                result[i] = sum / Double(count)
-            }
-        }
-        return result
+        akSeriesRollingMean(values, window: window, minPeriods: minPeriods, center: center)
     }
 
     static func trailingRollingMean(_ values: [Double], window: Int, minPeriods: Int) -> [Double] {
         return rollingMean(values, window: window, minPeriods: minPeriods, center: false)
     }
 
+    /// Centered rolling mean: window [i-window+1+offset ... i+offset] with
+    /// offset=(window-1)/2, clipped to array bounds. Skips NaN; NaN when fewer
+    /// than `minPeriods` finite values fall in the window (no ffill/bfill).
     static func centeredRollingMean(_ values: [Double], window: Int, minPeriods: Int) -> [Double] {
         return rollingMean(values, window: window, minPeriods: minPeriods, center: true)
     }
@@ -161,95 +108,21 @@ enum AKPerfMath {
     /// the first `limit` NaNs of each gap are filled; trailing NaNs are filled with the
     /// last valid value up to `limit`; leading NaNs stay NaN.
     static func interpolateLinearForwardLimit(_ values: [Double], limit: Int) -> [Double] {
-        var out = values
-        let n = out.count
-        var i = 0
-        while i < n {
-            if !out[i].isNaN {
-                i += 1
-                continue
-            }
-            let start = i
-            while i < n && out[i].isNaN { i += 1 }
-            let end = i - 1
-            let gapLength = end - start + 1
-            let hasPrev = start > 0 && !out[start - 1].isNaN
-            let hasNext = i < n && !out[i].isNaN
-            guard hasPrev else { continue }
-            let prev = out[start - 1]
-            let fillCount = min(gapLength, max(0, limit))
-            if hasNext {
-                let next = out[i]
-                for k in 1...max(1, fillCount) where k <= fillCount {
-                    out[start + k - 1] = prev + (next - prev) * Double(k) / Double(gapLength + 1)
-                }
-            } else {
-                for k in 1...max(1, fillCount) where k <= fillCount {
-                    out[start + k - 1] = prev
-                }
-            }
-        }
-        return out
+        akSeriesInterpolateForwardLimited(values, limit: limit)
     }
 
     static func ffillLimit(_ values: [Double], limit: Int) -> [Double] {
-        var out = values
-        var lastValid: Double?
-        var filledRun = 0
-        for i in 0..<out.count {
-            let v = out[i]
-            if !v.isNaN {
-                lastValid = v
-                filledRun = 0
-            } else if let last = lastValid, filledRun < limit {
-                out[i] = last
-                filledRun += 1
-            }
-        }
-        return out
+        akSeriesFfillLimited(values, limit: limit)
     }
 
     static func bfillLimit(_ values: [Double], limit: Int) -> [Double] {
-        var out = values
-        var nextValid: Double?
-        var filledRun = 0
-        for i in stride(from: out.count - 1, through: 0, by: -1) {
-            let v = out[i]
-            if !v.isNaN {
-                nextValid = v
-                filledRun = 0
-            } else if let next = nextValid, filledRun < limit {
-                out[i] = next
-                filledRun += 1
-            }
-        }
-        return out
+        akSeriesBfillLimited(values, limit: limit)
     }
 
     // MARK: - Correlation and linear regression (pandas / scipy.stats.linregress)
 
     static func correlation(_ x: [Double], _ y: [Double]) -> Double {
-        let n = min(x.count, y.count)
-        var sumX = 0.0, sumY = 0.0
-        var count = 0
-        for i in 0..<n where x[i].isFinite && y[i].isFinite {
-            sumX += x[i]
-            sumY += y[i]
-            count += 1
-        }
-        guard count >= 2 else { return Double.nan }
-        let meanX = sumX / Double(count)
-        let meanY = sumY / Double(count)
-        var sxx = 0.0, syy = 0.0, sxy = 0.0
-        for i in 0..<n where x[i].isFinite && y[i].isFinite {
-            let dx = x[i] - meanX
-            let dy = y[i] - meanY
-            sxx += dx * dx
-            syy += dy * dy
-            sxy += dx * dy
-        }
-        if sxx <= 0 || syy <= 0 { return Double.nan }
-        return sxy / sqrt(sxx * syy)
+        akStatsCorrelation(x, y)
     }
 
     struct Regression {
@@ -262,62 +135,23 @@ enum AKPerfMath {
     }
 
     /// Equivalent of scipy.stats.linregress for finite pairs.
+    /// Delegates to Rust FFI; `n` is the number of pairs where both values are finite.
     static func linearRegression(_ x: [Double], _ y: [Double]) -> Regression {
         let n = min(x.count, y.count)
-        var xs: [Double] = []
-        var ys: [Double] = []
-        xs.reserveCapacity(n)
-        ys.reserveCapacity(n)
+        var m = 0
         for i in 0..<n where x[i].isFinite && y[i].isFinite {
-            xs.append(x[i])
-            ys.append(y[i])
+            m += 1
         }
-        let m = xs.count
         guard m >= 2 else {
             return Regression(slope: Double.nan, intercept: Double.nan, r: Double.nan,
                               pValue: Double.nan, stdErr: Double.nan, n: m)
         }
-        let meanX = xs.reduce(0.0, +) / Double(m)
-        let meanY = ys.reduce(0.0, +) / Double(m)
-        var sxx = 0.0, syy = 0.0, sxy = 0.0
-        for i in 0..<m {
-            let dx = xs[i] - meanX
-            let dy = ys[i] - meanY
-            sxx += dx * dx
-            syy += dy * dy
-            sxy += dx * dy
-        }
-        if sxx == 0 {
-            // scipy raises ValueError for identical x; callers never hit this on real data.
+        guard let result = akPerfLinearRegression(x, y) else {
             return Regression(slope: Double.nan, intercept: Double.nan, r: Double.nan,
                               pValue: Double.nan, stdErr: Double.nan, n: m)
         }
-        let slope = sxy / sxx
-        let intercept = meanY - slope * meanX
-        if syy == 0 {
-            return Regression(slope: 0.0, intercept: meanY, r: Double.nan,
-                              pValue: Double.nan, stdErr: Double.nan, n: m)
-        }
-        let r = sxy / sqrt(sxx * syy)
-        let df = m - 2
-        var pValue = Double.nan
-        var stdErr = Double.nan
-        if df > 0 {
-            let sse = max(0.0, syy - slope * sxy)
-            stdErr = sqrt(sse / Double(df)) / sqrt(sxx)
-            let rClamped = min(1.0 - 1e-15, max(-1.0 + 1e-15, r))
-            if abs(r) >= 1.0 {
-                pValue = 0.0
-            } else {
-                let t = rClamped * sqrt(Double(df) / (1.0 - rClamped * rClamped))
-                pValue = studentTTwoSidedP(t: abs(t), df: Double(df))
-            }
-        } else if m == 2 {
-            pValue = 0.0
-            stdErr = 0.0
-        }
-        return Regression(slope: slope, intercept: intercept, r: r,
-                          pValue: pValue, stdErr: stdErr, n: m)
+        return Regression(slope: result.slope, intercept: result.intercept, r: result.r,
+                          pValue: result.pValue, stdErr: result.stdErr, n: m)
     }
 
     // MARK: - Student t two-sided p-value (regularized incomplete beta)
@@ -438,29 +272,7 @@ enum AKPerfMath {
     // MARK: - np.interp
 
     static func interp(x: [Double], xp: [Double], fp: [Double]) -> [Double] {
-        let n = xp.count
-        guard n == fp.count, n > 0 else {
-            return Array(repeating: Double.nan, count: x.count)
-        }
-        var out = Array(repeating: Double.nan, count: x.count)
-        for (idx, value) in x.enumerated() {
-            if value.isNaN { out[idx] = Double.nan; continue }
-            if value <= xp[0] { out[idx] = fp[0]; continue }
-            if value >= xp[n - 1] { out[idx] = fp[n - 1]; continue }
-            var lo = 0
-            var hi = n - 1
-            while hi - lo > 1 {
-                let mid = (lo + hi) / 2
-                if xp[mid] <= value { lo = mid } else { hi = mid }
-            }
-            let denom = xp[hi] - xp[lo]
-            if denom == 0 {
-                out[idx] = fp[hi]
-            } else {
-                out[idx] = fp[lo] + (fp[hi] - fp[lo]) * (value - xp[lo]) / denom
-            }
-        }
-        return out
+        akPerfInterp(x, xp, fp)
     }
 
     // MARK: - Polyfit degree 1 (same normal equations as np.polyfit for line)
@@ -468,7 +280,6 @@ enum AKPerfMath {
     static func lineFit(x: [Double], y: [Double]) -> (slope: Double, intercept: Double)? {
         let reg = linearRegression(x, y)
         if reg.slope.isNaN || reg.intercept.isNaN { return nil }
-        // polyfit swaps x/y internally for conditioning; for degree 1 result matches linregress.
         if x.count == 1 { return (0.0, y[0]) }
         return (reg.slope, reg.intercept)
     }

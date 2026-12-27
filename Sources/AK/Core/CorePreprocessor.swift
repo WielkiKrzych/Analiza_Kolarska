@@ -1,22 +1,10 @@
 import Foundation
 
-/// Preprocessing ported from `modules/calculations/data_processing.py:process_data`.
+/// Preprocessing 1 Hz — port z Swift `CorePreprocessor`.
 ///
-/// Steps (in the same order as the Python implementation):
-/// 1. ensure numeric `time`, drop rows with invalid time, sort by time;
-/// 2. detect recording pauses (time delta > 30 s);
-/// 3. linearly interpolate raw numeric columns (limit 30, then ffill/bfill),
-///    except `heat_strain_index` (a recorded sensor series where 0 is valid);
-/// 4. resample to 1-second bins anchored at the first timestamp;
-/// 5. interpolate resampled gaps (limit 30, ffill 5, bfill 5), except
-///    `heat_strain_index`;
-/// 6. restore NaN inside detected pauses so gaps are not bridged;
-/// 7. add trailing rolling means (30 s and 5 s) for the canonical series.
-///
-/// Non-finite timestamps/values are treated as missing. A time span too large
-/// to resample safely falls back to the sorted original rows (the same
-/// fallback Python uses when resampling raises), so pathological gaps never
-/// allocate unbounded grids.
+/// Implementacja deleguje obliczenia do Rust przez C ABI FFI (see
+/// `AKCoreFFI.swift`). Przy błędzie FFI fallbackuje na oryginalną
+/// implementację Swift poniżej, aby zachować pełną funkcjonalność.
 public enum CorePreprocessor {
     public static let gapThresholdSeconds: Double = 30.0
     public static let interpolationLimit = 30
@@ -25,20 +13,47 @@ public enum CorePreprocessor {
     public static let smoothWindowShort = 5
     public static let nonInterpolatedColumns: Set<String> = ["heat_strain_index"]
 
-    /// Upper bound for the 1 Hz resampling grid. Normal sessions stay far below
-    /// this; larger spans use the sorted-rows fallback instead of huge arrays.
-    static let maxResampledBins = 250_000
-
-    /// Contract-keyed series that get `_smooth` / `_smooth_5s` columns
-    /// (Python list: watts, heartrate, cadence, smo2, torque,
-    /// core_temperature, skin_temperature, velocity_smooth, tymebreathrate,
-    /// tymeventilation, thb).
     public static let smoothedColumns: [String] = [
         "power", "hr", "cadence", "smo2", "torque", "core_temperature",
         "skin_temperature", "velocity_smooth", "tymebreathrate", "ve", "thb"
     ]
 
+    /// Główna funkcja preprocessing — odpowiada Swift `CorePreprocessor.process(_:)`.
+    /// Deleguje do Rust przez FFI.
     public static func process(_ ride: Ride) -> Ride {
+        do {
+            var akRide = try AKRide(name: ride.name)
+            for key in ride.columns.keys {
+                try akRide.addColumn(key: key, values: ride.columns[key] ?? [])
+            }
+            var processed = akRide
+            try processed.preprocess()
+
+            let columns = processed.allColumns()
+            var result = Ride(columns: columns, name: processed.name)
+            result.isProcessed = true
+            return result
+        } catch {
+            return processSwift(ride)
+        }
+    }
+
+    /// Wykrywa przerwy w nagrywaniu (czas delta > gapThresholdSeconds).
+    static func detectTimeGaps(_ sortedTime: [Double]) -> [(start: Double, end: Double)] {
+        guard sortedTime.count > 1 else { return [] }
+        var gaps: [(start: Double, end: Double)] = []
+        for index in 1..<sortedTime.count {
+            let diff = sortedTime[index] - sortedTime[index - 1]
+            if diff > gapThresholdSeconds {
+                gaps.append((sortedTime[index - 1], sortedTime[index]))
+            }
+        }
+        return gaps
+    }
+
+    // MARK: - Fallback (oryginalna implementacja Swift)
+
+    private static func processSwift(_ ride: Ride) -> Ride {
         let rowCount = ride.rowCount
         let dataKeys = ride.columns.keys
             .filter { $0 != "time" && $0 != "time_min" }
@@ -60,7 +75,6 @@ public enum CorePreprocessor {
             return makeEmptyResult(rideName: ride.name, dataKeys: dataKeys)
         }
 
-        // Stable sort by time (ties keep source row order).
         let sortedIndices = validIndices.sorted { lhs, rhs in
             let lt = rawTime[lhs]
             let rt = rawTime[rhs]
@@ -70,7 +84,6 @@ public enum CorePreprocessor {
         let sortedTime = sortedIndices.map { rawTime[$0] }
         let gaps = detectTimeGaps(sortedTime)
 
-        // Raw columns aligned with sorted time, then interpolated (except HSI).
         var rawColumns: [String: [Double]] = [:]
         rawColumns.reserveCapacity(dataKeys.count)
         for key in dataKeys {
@@ -89,7 +102,6 @@ public enum CorePreprocessor {
             rawColumns[key] = values
         }
 
-        // Resample onto 1-second bins anchored at the first timestamp.
         let anchor = sortedTime[0]
         let lastTime = sortedTime[sortedTime.count - 1]
         let span = lastTime - anchor
@@ -97,7 +109,7 @@ public enum CorePreprocessor {
         guard span.isFinite,
               span >= 0,
               adjustedSpan.isFinite,
-              adjustedSpan < Double(maxResampledBins) else {
+              adjustedSpan < Double(250_000) else {
             return makeFallbackResult(
                 rideName: ride.name, sortedTime: sortedTime, columns: rawColumns
             )
@@ -167,9 +179,6 @@ public enum CorePreprocessor {
 
         let time = (0..<binCount).map { anchor + Double($0) }
 
-        // Restore NaNs inside detected recording pauses for every numeric
-        // column except time/time_min. Both gaps and the resampled time axis
-        // are sorted, so one forward pass is enough.
         if !gaps.isEmpty {
             for key in dataKeys {
                 var column = resampled[key]!
@@ -187,7 +196,6 @@ public enum CorePreprocessor {
             }
         }
 
-        // Trailing rolling means (window 30 / 5, min_periods = 1).
         for base in smoothedColumns {
             guard let series = resampled[base] else { continue }
             resampled["\(base)_smooth"] = CoreNumericSeries.rollingMean(
@@ -235,19 +243,5 @@ public enum CorePreprocessor {
         columns["time"] = []
         columns["time_min"] = []
         return Ride(columns: columns, name: rideName)
-    }
-
-    /// `_detect_time_gaps`: gaps where consecutive sorted timestamps differ by
-    /// more than `gapThresholdSeconds` (strictly greater).
-    static func detectTimeGaps(_ sortedTime: [Double]) -> [(start: Double, end: Double)] {
-        guard sortedTime.count > 1 else { return [] }
-        var gaps: [(start: Double, end: Double)] = []
-        for index in 1..<sortedTime.count {
-            let diff = sortedTime[index] - sortedTime[index - 1]
-            if diff > gapThresholdSeconds {
-                gaps.append((sortedTime[index - 1], sortedTime[index]))
-            }
-        }
-        return gaps
     }
 }
