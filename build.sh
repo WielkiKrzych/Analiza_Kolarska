@@ -14,6 +14,9 @@ if [ -d "$SDK_PATH" ]; then
   BUILD_ARGS+=(--sdk "$SDK_PATH")
 fi
 
+echo "==> Budowanie biblioteki Rust (ak_core, release)…"
+(cd rust && cargo build --release)
+
 echo "==> Budowanie pakietu Swift (release)…"
 swift build "${BUILD_ARGS[@]}"
 

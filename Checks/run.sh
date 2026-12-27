@@ -13,6 +13,12 @@ GENERATED_TESTS="$BUILD_DIR/GeneratedTests.swift"
 SDK="/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk"
 if [ ! -d "$SDK" ]; then SDK="$(xcrun --sdk macosx --show-sdk-path)"; fi
 
+# Budowanie biblioteki Rust (ak_core) jeśli jeszcze nie istnieje.
+if [ ! -f "$NATIVE_DIR/rust/target/release/libak_core.a" ]; then
+  echo "==> Budowanie biblioteki Rust (ak_core, release)…"
+  (cd "$NATIVE_DIR/rust" && cargo build --release)
+fi
+
 rm -rf "$SRC_DIR" "$TESTS_DIR" "$BIN" "$GENERATED_TESTS"
 mkdir -p "$SRC_DIR" "$TESTS_DIR"
 
@@ -115,6 +121,8 @@ swiftc \
     "$SCRIPT_DIR/XCTestShim.swift" \
     "$SCRIPT_DIR/Runner.swift" \
     "$GENERATED_TESTS" \
-    -lsqlite3
+    -lsqlite3 \
+    -L"$NATIVE_DIR/rust/target/release" \
+    -lak_core
 
 "$BIN" "$@"

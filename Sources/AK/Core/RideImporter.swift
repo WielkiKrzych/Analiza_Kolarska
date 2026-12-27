@@ -63,13 +63,10 @@ public enum RideImporter {
     }
 
     public static func load(_ url: URL) throws -> Ride {
-        let data: Data
-        do {
-            data = try Data(contentsOf: url)
-        } catch {
-            throw CoreImportError.unreadableFile(error.localizedDescription)
-        }
-        return try load(data: data, name: url.lastPathComponent)
+        // Deleguj do Rust przez FFI (ak_import_csv).
+        let akRide = try akImportCSV(path: url.path)
+        let columns = akRide.allColumns()
+        return Ride(columns: columns, name: url.lastPathComponent)
     }
 
     static func load(data: Data, name: String) throws -> Ride {

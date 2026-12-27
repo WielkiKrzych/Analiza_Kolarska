@@ -2,6 +2,7 @@
 .swiftpm/
 DerivedData/
 xcuserdata/
+rust/target/
 .DS_Store
 .env
 .env.*

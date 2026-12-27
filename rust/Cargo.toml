@@ -1,0 +1,18 @@
+[package]
+name = "ak_core"
+version = "0.1.0"
+edition = "2021"
+description = "Analiza Kolarska — core analytics ported from Swift to Rust, exposed via C ABI FFI."
+
+[lib]
+name = "ak_core"
+crate-type = ["staticlib", "rlib"]
+
+[profile.release]
+opt-level = 3
+lto = false
+codegen-units = 1
+panic = "abort"
+
+[dependencies]
+rayon = "1.10"
