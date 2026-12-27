@@ -100,6 +100,52 @@ pub fn rolling_mean(values: &[f64], window: usize, min_periods: usize) -> Vec<f6
     }
 }
 
+/// Centered rolling mean honoring min_periods (pandas FixedWindowIndexer semantics).
+/// Window for index i is [i-window+1+offset ... i+offset], offset=(window-1)/2,
+/// clipped to array bounds. Skips NaN; NaN when finite count < min_periods or 0.
+/// No ffill/bfill.
+pub fn centered_rolling_mean_min_periods(
+    values: &[f64],
+    window: usize,
+    min_periods: usize,
+) -> Vec<f64> {
+    let n = values.len();
+    if n == 0 {
+        return Vec::new();
+    }
+    if window == 0 {
+        return vec![f64::NAN; n];
+    }
+    let offset = ((window - 1) / 2) as isize;
+    let compute = |i: usize| -> f64 {
+        let start_i = i as isize - window as isize + 1 + offset;
+        let end_i = (i as isize + offset).min(n as isize - 1);
+        let start = start_i.max(0);
+        if start > end_i {
+            return f64::NAN;
+        }
+        let mut sum = 0.0;
+        let mut count = 0usize;
+        for j in start..=end_i {
+            let v = values[j as usize];
+            if v.is_finite() {
+                sum += v;
+                count += 1;
+            }
+        }
+        if count >= min_periods && count > 0 {
+            sum / count as f64
+        } else {
+            f64::NAN
+        }
+    };
+    if n > PAR_THRESHOLD {
+        (0..n).into_par_iter().map(compute).collect()
+    } else {
+        (0..n).map(compute).collect()
+    }
+}
+
 /// Centered rolling mean — jak pandas rolling(window, center=True).mean().bfill().ffill().
 pub fn centered_rolling_mean(values: &[f64], window: usize) -> Vec<f64> {
     if values.is_empty() {
@@ -343,6 +389,51 @@ mod tests {
         assert!((r[2] - 2.0).abs() < 1e-12);
         assert!((r[3] - 3.0).abs() < 1e-12);
         assert!((r[4] - 4.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn centered_rolling_mean_min_periods_basic() {
+        let v = [1.0, 2.0, f64::NAN, 4.0, 5.0];
+        let r = centered_rolling_mean_min_periods(&v, 3, 1);
+        assert!((r[0] - 1.5).abs() < 1e-12);
+        assert!((r[1] - 1.5).abs() < 1e-12);
+        assert!((r[2] - 3.0).abs() < 1e-12);
+        assert!((r[3] - 4.5).abs() < 1e-12);
+        assert!((r[4] - 4.5).abs() < 1e-12);
+
+        let sparse = [1.0, f64::NAN, f64::NAN, 4.0, 5.0];
+        let strict = centered_rolling_mean_min_periods(&sparse, 3, 2);
+        assert!(strict[0].is_nan());
+        assert!(strict[1].is_nan());
+        assert!(strict[2].is_nan());
+        assert!((strict[3] - 4.5).abs() < 1e-12);
+        assert!((strict[4] - 4.5).abs() < 1e-12);
+
+        let none = centered_rolling_mean_min_periods(&v, 3, 3);
+        assert!(none.iter().all(|x| x.is_nan()));
+    }
+
+    #[test]
+    fn centered_rolling_mean_min_periods_even_window() {
+        // window 4 -> offset 1, window [i-2 ... i+1]
+        let v = [1.0, 2.0, 3.0, 4.0, 5.0];
+        let r = centered_rolling_mean_min_periods(&v, 4, 1);
+        assert!((r[0] - 1.5).abs() < 1e-12); // [0,1]
+        assert!((r[1] - 2.0).abs() < 1e-12); // [0,2]
+        assert!((r[2] - 2.5).abs() < 1e-12); // [0,3]
+        assert!((r[3] - 3.5).abs() < 1e-12); // [1,4]
+        assert!((r[4] - 4.0).abs() < 1e-12); // [2,4]
+    }
+
+    #[test]
+    fn centered_rolling_mean_min_periods_parallel_path() {
+        let n = 10_001usize;
+        let v: Vec<f64> = (0..n).map(|i| i as f64).collect();
+        let r = centered_rolling_mean_min_periods(&v, 4, 2);
+        assert_eq!(r.len(), n);
+        assert!((r[0] - 0.5).abs() < 1e-12); // [0,1]
+        assert!((r[5000] - 4999.5).abs() < 1e-12); // [4998..=5001]
+        assert!((r[n - 1] - 9999.0).abs() < 1e-12); // [9998..=10000]
     }
 
     #[test]

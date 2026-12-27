@@ -94,11 +94,11 @@ enum AKPerfMath {
         return rollingMean(values, window: window, minPeriods: minPeriods, center: false)
     }
 
+    /// Centered rolling mean: window [i-window+1+offset ... i+offset] with
+    /// offset=(window-1)/2, clipped to array bounds. Skips NaN; NaN when fewer
+    /// than `minPeriods` finite values fall in the window (no ffill/bfill).
     static func centeredRollingMean(_ values: [Double], window: Int, minPeriods: Int) -> [Double] {
-        // Note: the Rust centered_rolling_mean applies ffill+bfill internally and
-        // ignores minPeriods (uses window as min_periods), matching the Python
-        // behaviour used by this codebase.
-        akSeriesCenteredRollingMean(values, window: window)
+        return rollingMean(values, window: window, minPeriods: minPeriods, center: true)
     }
 
     // MARK: - pandas interpolate / ffill / bfill
@@ -135,19 +135,23 @@ enum AKPerfMath {
     }
 
     /// Equivalent of scipy.stats.linregress for finite pairs.
-    /// Delegates to Rust FFI; pValue and stdErr are not available via FFI and are NaN.
+    /// Delegates to Rust FFI; `n` is the number of pairs where both values are finite.
     static func linearRegression(_ x: [Double], _ y: [Double]) -> Regression {
         let n = min(x.count, y.count)
-        guard n >= 2 else {
+        var m = 0
+        for i in 0..<n where x[i].isFinite && y[i].isFinite {
+            m += 1
+        }
+        guard m >= 2 else {
             return Regression(slope: Double.nan, intercept: Double.nan, r: Double.nan,
-                              pValue: Double.nan, stdErr: Double.nan, n: n)
+                              pValue: Double.nan, stdErr: Double.nan, n: m)
         }
         guard let result = akPerfLinearRegression(x, y) else {
             return Regression(slope: Double.nan, intercept: Double.nan, r: Double.nan,
-                              pValue: Double.nan, stdErr: Double.nan, n: n)
+                              pValue: Double.nan, stdErr: Double.nan, n: m)
         }
         return Regression(slope: result.slope, intercept: result.intercept, r: result.r,
-                          pValue: Double.nan, stdErr: Double.nan, n: n)
+                          pValue: result.pValue, stdErr: result.stdErr, n: m)
     }
 
     // MARK: - Student t two-sided p-value (regularized incomplete beta)

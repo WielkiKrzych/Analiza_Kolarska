@@ -22,7 +22,7 @@ func ak_ride_row_count(_ ride: UnsafeMutableRawPointer, _ out: UnsafeMutablePoin
 func ak_ride_free(_ ride: UnsafeMutableRawPointer)
 
 @_silgen_name("ak_ride_name")
-func ak_ride_name(_ ride: UnsafeMutableRawPointer, _ out: UnsafeMutablePointer<UnsafePointer<CChar>?>) -> Int32
+func ak_ride_name(_ ride: UnsafeMutableRawPointer, _ out: UnsafeMutablePointer<UnsafePointer<CChar>?>, _ out_len: UnsafeMutablePointer<Int32>) -> Int32
 
 @_silgen_name("ak_settings_create_default")
 func ak_settings_create_default(_ out: UnsafeMutablePointer<UnsafeMutableRawPointer?>) -> Int32
@@ -60,7 +60,9 @@ func ak_perf_linear_regression(
     _ y: UnsafePointer<Double>, _ y_len: Int32,
     _ out_slope: UnsafeMutablePointer<Double>,
     _ out_intercept: UnsafeMutablePointer<Double>,
-    _ out_r: UnsafeMutablePointer<Double>
+    _ out_r: UnsafeMutablePointer<Double>,
+    _ out_p: UnsafeMutablePointer<Double>,
+    _ out_stderr: UnsafeMutablePointer<Double>
 ) -> Int32
 
 @_silgen_name("ak_physio_butter2_lowpass")
@@ -128,6 +130,14 @@ private func callWithPointers<T>(_ values: [Double], _ body: (UnsafePointer<Doub
         guard let base = buf.baseAddress else { return body(UnsafePointer<Double>(bitPattern: 0)!, 0) }
         let len = toInt32(buf.count) ?? 0
         return body(base, len)
+    }
+}
+
+/// Dekoduje nazwę Ride z dokładnie `len` bajtów UTF-8 (bez terminatora NUL).
+private func decodeRideName(_ ptr: UnsafePointer<CChar>?, _ len: Int32) -> String {
+    guard let ptr = ptr, len > 0 else { return "" }
+    return ptr.withMemoryRebound(to: UInt8.self, capacity: Int(len)) {
+        String(decoding: UnsafeBufferPointer(start: $0, count: Int(len)), as: UTF8.self)
     }
 }
 
@@ -249,10 +259,9 @@ public struct AKRide {
         self.columnsCache.removeAll()
         // Odczytaj nową nazwę.
         var namePtr: UnsafePointer<CChar>?
-        _ = ak_ride_name(outRaw!, &namePtr)
-        if let p = namePtr {
-            self.name = String(cString: p)
-        }
+        var nameLen: Int32 = 0
+        _ = ak_ride_name(outRaw!, &namePtr, &nameLen)
+        self.name = decodeRideName(namePtr, nameLen)
     }
 }
 
@@ -335,10 +344,9 @@ public func akImportCSV(path: String) throws -> AKRide {
     var ride = AKRide(rawPtr: raw!, name: "")
     // Odczytaj nazwę z Ride (nazwa pliku).
     var namePtr: UnsafePointer<CChar>?
-    _ = ak_ride_name(raw!, &namePtr)
-    if let p = namePtr {
-        ride.name = String(cString: p)
-    }
+    var nameLen: Int32 = 0
+    _ = ak_ride_name(raw!, &namePtr, &nameLen)
+    ride.name = decodeRideName(namePtr, nameLen)
     return ride
 }
 
@@ -386,19 +394,23 @@ public func akPerfTTE(power: Double, cp: Double, wPrime: Double) -> Double {
     return result
 }
 
-public func akPerfLinearRegression(_ x: [Double], _ y: [Double]) -> (slope: Double, intercept: Double, r: Double)? {
+public func akPerfLinearRegression(_ x: [Double], _ y: [Double]) -> (slope: Double, intercept: Double, r: Double, pValue: Double, stdErr: Double)? {
     let n = min(x.count, y.count)
     guard n >= 2 else { return nil }
     var slope: Double = 0, intercept: Double = 0, r: Double = 0
+    var pValue: Double = 0, stdErr: Double = 0
     x.withUnsafeBufferPointer { xb in
         guard let xb = xb.baseAddress else { return }
         y.withUnsafeBufferPointer { yb in
             guard let yb = yb.baseAddress else { return }
-            let code = ak_perf_linear_regression(xb, toInt32(n) ?? 0, yb, toInt32(n) ?? 0, &slope, &intercept, &r)
+            let code = ak_perf_linear_regression(
+                xb, toInt32(n) ?? 0, yb, toInt32(n) ?? 0,
+                &slope, &intercept, &r, &pValue, &stdErr
+            )
             precondition(code == 0, "ak_perf_linear_regression failed")
         }
     }
-    return (slope, intercept, r)
+    return (slope, intercept, r, pValue, stdErr)
 }
 
 // MARK: - Physiology
@@ -423,7 +435,7 @@ public func akPhysioButter2Lowpass(wn: Double) -> (b: [Double], a: [Double]) {
     var b0: Double = 0, b1: Double = 0, b2: Double = 0
     var a1: Double = 0, a2: Double = 0
     _ = ak_physio_butter2_lowpass(wn, &b0, &b1, &b2, &a1, &a2)
-    return ([1.0, a1, a2], [b0, b1, b2])
+    return ([b0, b1, b2], [1.0, a1, a2])
 }
 
 public func akPhysioSavgolFilter(y: [Double], windowLength: Int, polyorder: Int) -> [Double] {
@@ -579,28 +591,30 @@ func ak_physio_t_quantile(
 public func akPhysioCurveFitExp(_ x: [Double], _ y: [Double]) -> (a: Double, b: Double, c: Double)? {
     guard !x.isEmpty, x.count == y.count else { return nil }
     var a: Double = 0, b: Double = 0, c: Double = 0
+    var status: Int32 = -1
     x.withUnsafeBufferPointer { xb in
         guard let xb = xb.baseAddress else { return }
         y.withUnsafeBufferPointer { yb in
             guard let yb = yb.baseAddress else { return }
-            let code = ak_physio_curve_fit_exp(xb, toInt32(x.count) ?? 0, yb, toInt32(y.count) ?? 0, &a, &b, &c)
-            guard code == 0 else { return }
+            status = ak_physio_curve_fit_exp(xb, toInt32(x.count) ?? 0, yb, toInt32(y.count) ?? 0, &a, &b, &c)
         }
     }
+    guard status == 0 else { return nil }
     return (a, b, c)
 }
 
 public func akPhysioCurveFitMonoExponential(_ t: [Double], _ yDelta: [Double], amplitudeGuess: Double) -> (a: Double, tau: Double, td: Double)? {
     guard !t.isEmpty, t.count == yDelta.count else { return nil }
     var a: Double = 0, tau: Double = 0, td: Double = 0
+    var status: Int32 = -1
     t.withUnsafeBufferPointer { tb in
         guard let tb = tb.baseAddress else { return }
         yDelta.withUnsafeBufferPointer { yb in
             guard let yb = yb.baseAddress else { return }
-            let code = ak_physio_curve_fit_mono_exponential(tb, toInt32(t.count) ?? 0, yb, toInt32(yDelta.count) ?? 0, amplitudeGuess, &a, &tau, &td)
-            guard code == 0 else { return }
+            status = ak_physio_curve_fit_mono_exponential(tb, toInt32(t.count) ?? 0, yb, toInt32(yDelta.count) ?? 0, amplitudeGuess, &a, &tau, &td)
         }
     }
+    guard status == 0 else { return nil }
     return (a, tau, td)
 }
 

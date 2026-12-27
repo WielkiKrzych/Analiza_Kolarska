@@ -348,11 +348,18 @@ pub fn linear_regression(x: &[f64], y: &[f64]) -> RegressionResult {
     }
     let slope = sxy / sxx;
     let intercept = mean_y - slope * mean_x;
-    let r = if syy == 0.0 {
-        f64::NAN
-    } else {
-        (sxy / (sxx * syy).sqrt()).clamp(-1.0, 1.0)
-    };
+    if syy == 0.0 {
+        // Stary kod Swift zwraca slope=0, intercept=mean_y i NaN dla r/p/stdErr.
+        return RegressionResult {
+            slope: 0.0,
+            intercept: mean_y,
+            r: f64::NAN,
+            p_value: f64::NAN,
+            std_err: f64::NAN,
+            n: m,
+        };
+    }
+    let r = (sxy / (sxx * syy).sqrt()).clamp(-1.0, 1.0);
     let df = (m - 2) as f64;
     let (p_value, std_err) = if df > 0.0 {
         let sse = (syy - slope * sxy).max(0.0);
@@ -367,10 +374,8 @@ pub fn linear_regression(x: &[f64], y: &[f64]) -> RegressionResult {
         (p_value, std_err)
     } else if m == 2 {
         (0.0, 0.0)
-    } else if r.is_nan() {
-        (1.0, 0.0)
     } else {
-        (0.0, 0.0)
+        (f64::NAN, f64::NAN)
     };
     RegressionResult {
         slope,
@@ -513,6 +518,55 @@ mod tests {
         assert!((r.slope - 2.0).abs() < 1e-12);
         assert!((r.intercept).abs() < 1e-12);
         assert!((r.r - 1.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn linear_regression_p_value_and_stderr() {
+        let x = [1.0, 2.0, 3.0, 4.0, 5.0];
+        let y = [2.0, 4.0, 5.0, 4.0, 5.0];
+        let r = linear_regression(&x, &y);
+        assert!((r.slope - 0.6).abs() < 1e-12);
+        assert!((r.intercept - 2.2).abs() < 1e-12);
+        assert!((r.r - 0.7745966692414835).abs() < 1e-12);
+        assert!((r.p_value - 0.12402706265755445).abs() < 1e-9);
+        assert!((r.std_err - 0.28284271247461895).abs() < 1e-12);
+        assert_eq!(r.n, 5);
+    }
+
+    #[test]
+    fn linear_regression_edge_cases_match_old_swift() {
+        // m < 2 (pary skonczone): wszystko NaN, n = liczba par.
+        let r = linear_regression(&[1.0, f64::NAN], &[2.0, 4.0]);
+        assert!(r.slope.is_nan() && r.intercept.is_nan() && r.r.is_nan());
+        assert!(r.p_value.is_nan() && r.std_err.is_nan());
+        assert_eq!(r.n, 1);
+
+        // sxx == 0: wszystko NaN.
+        let r = linear_regression(&[1.0, 1.0, 1.0], &[1.0, 2.0, 3.0]);
+        assert!(r.slope.is_nan() && r.intercept.is_nan() && r.r.is_nan());
+        assert!(r.p_value.is_nan() && r.std_err.is_nan());
+        assert_eq!(r.n, 3);
+
+        // syy == 0: slope 0, intercept = mean_y, r/p/stdErr NaN.
+        let r = linear_regression(&[1.0, 2.0, 3.0], &[5.0, 5.0, 5.0]);
+        assert_eq!(r.slope, 0.0);
+        assert!((r.intercept - 5.0).abs() < 1e-12);
+        assert!(r.r.is_nan() && r.p_value.is_nan() && r.std_err.is_nan());
+        assert_eq!(r.n, 3);
+
+        // m == 2: slope/intercept/r wyliczone, pValue = 0, stdErr = 0.
+        let r = linear_regression(&[1.0, 2.0], &[2.0, 4.0]);
+        assert!((r.slope - 2.0).abs() < 1e-12);
+        assert!(r.intercept.abs() < 1e-12);
+        assert!((r.r - 1.0).abs() < 1e-12);
+        assert_eq!(r.p_value, 0.0);
+        assert_eq!(r.std_err, 0.0);
+        assert_eq!(r.n, 2);
+
+        // NaN w parze: n liczy tylko pary skonczone.
+        let r = linear_regression(&[1.0, 2.0, 3.0, 4.0, f64::NAN], &[2.0, 4.0, 6.0, 8.0, 10.0]);
+        assert_eq!(r.n, 4);
+        assert!((r.slope - 2.0).abs() < 1e-12);
     }
 
     #[test]

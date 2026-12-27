@@ -13,11 +13,10 @@ GENERATED_TESTS="$BUILD_DIR/GeneratedTests.swift"
 SDK="/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk"
 if [ ! -d "$SDK" ]; then SDK="$(xcrun --sdk macosx --show-sdk-path)"; fi
 
-# Budowanie biblioteki Rust (ak_core) jeśli jeszcze nie istnieje.
-if [ ! -f "$NATIVE_DIR/rust/target/release/libak_core.a" ]; then
-  echo "==> Budowanie biblioteki Rust (ak_core, release)…"
-  (cd "$NATIVE_DIR/rust" && cargo build --release)
-fi
+# Zawsze buduj bibliotekę Rust (ak_core, release). cargo build jest przyrostowe,
+# więc testy nie będą linkować starej libak_core.a.
+echo "==> Budowanie biblioteki Rust (ak_core, release)…"
+(cd "$NATIVE_DIR/rust" && cargo build --release)
 
 rm -rf "$SRC_DIR" "$TESTS_DIR" "$BIN" "$GENERATED_TESTS"
 mkdir -p "$SRC_DIR" "$TESTS_DIR"

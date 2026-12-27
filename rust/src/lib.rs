@@ -147,15 +147,21 @@ pub extern "C" fn ak_ride_free(ride: *mut AkRideHandle) {
     }
 }
 
-/// Nazwa Ride.
+/// Nazwa Ride (bajty UTF-8 bez NUL, długość przez out_len).
 #[no_mangle]
-pub extern "C" fn ak_ride_name(ride: *const AkRideHandle, out: *mut *const c_char) -> c_int {
-    if ride.is_null() || out.is_null() {
+pub extern "C" fn ak_ride_name(
+    ride: *const AkRideHandle,
+    out: *mut *const c_char,
+    out_len: *mut c_int,
+) -> c_int {
+    if ride.is_null() || out.is_null() || out_len.is_null() {
+        set_last_error("ak_ride_name: null pointer");
         return AkStatus::InvalidArg.as_c_int();
     }
     let ride = unsafe { &*(ride as *const Ride) };
     unsafe {
         *out = ride.name.as_ptr() as *const c_char;
+        *out_len = ride.name.len() as c_int;
     }
     AkStatus::Ok.as_c_int()
 }
@@ -410,8 +416,11 @@ pub extern "C" fn ak_perf_linear_regression(
     out_slope: *mut c_double,
     out_intercept: *mut c_double,
     out_r: *mut c_double,
+    out_p: *mut c_double,
+    out_stderr: *mut c_double,
 ) -> c_int {
-    if x.is_null() || y.is_null() || out_slope.is_null() || out_intercept.is_null() || out_r.is_null()
+    if x.is_null() || y.is_null() || out_slope.is_null() || out_intercept.is_null()
+        || out_r.is_null() || out_p.is_null() || out_stderr.is_null()
     {
         return AkStatus::InvalidArg.as_c_int();
     }
@@ -422,6 +431,8 @@ pub extern "C" fn ak_perf_linear_regression(
         *out_slope = r.slope;
         *out_intercept = r.intercept;
         *out_r = r.r;
+        *out_p = r.p_value;
+        *out_stderr = r.std_err;
     }
     AkStatus::Ok.as_c_int()
 }
@@ -578,14 +589,12 @@ pub extern "C" fn ak_series_rolling_mean(
         return AkStatus::InvalidArg.as_c_int();
     }
     let v = unsafe { std::slice::from_raw_parts(values, len.max(0) as usize) };
-    let result = crate::series::rolling_mean(v, window.max(0) as usize, min_periods.max(0) as usize);
-    // center is handled by a separate function; for now we delegate to trailing
-    // and then optionally re-center via the centered variant below.
-    let is_center = center != 0;
-    let result = if is_center {
-        crate::series::centered_rolling_mean(v, window.max(0) as usize)
+    let w = window.max(0) as usize;
+    let mp = min_periods.max(0) as usize;
+    let result = if center != 0 {
+        crate::series::centered_rolling_mean_min_periods(v, w, mp)
     } else {
-        result
+        crate::series::rolling_mean(v, w, mp)
     };
     unsafe {
         for (i, &val) in result.iter().enumerate() {
@@ -1388,3 +1397,120 @@ pub extern "C" fn ak_physio_rolling_std_sample(
 
 // ---------------------------------------------------------------------------
 // Error
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ak_ride_name_returns_bytes_and_len() {
+        let name = "Jazda ę.csv";
+        let mut ride: *mut AkRideHandle = ptr::null_mut();
+        let code = ak_ride_create(
+            name.as_ptr() as *const c_char,
+            name.len() as c_int,
+            &mut ride,
+        );
+        assert_eq!(code, AkStatus::Ok.as_c_int());
+        let mut out: *const c_char = ptr::null();
+        let mut out_len: c_int = 0;
+        let code = ak_ride_name(ride, &mut out, &mut out_len);
+        assert_eq!(code, AkStatus::Ok.as_c_int());
+        assert!(!out.is_null());
+        let bytes = unsafe { std::slice::from_raw_parts(out as *const u8, out_len as usize) };
+        assert_eq!(std::str::from_utf8(bytes).unwrap(), name);
+        ak_ride_free(ride);
+
+        let mut empty_ride: *mut AkRideHandle = ptr::null_mut();
+        let code = ak_ride_create(ptr::null(), 0, &mut empty_ride);
+        assert_eq!(code, AkStatus::Ok.as_c_int());
+        let mut empty_out: *const c_char = ptr::null();
+        let mut empty_len: c_int = 42;
+        let code = ak_ride_name(empty_ride, &mut empty_out, &mut empty_len);
+        assert_eq!(code, AkStatus::Ok.as_c_int());
+        assert_eq!(empty_len, 0);
+        ak_ride_free(empty_ride);
+
+        assert_eq!(
+            ak_ride_name(ptr::null(), ptr::null_mut(), ptr::null_mut()),
+            AkStatus::InvalidArg.as_c_int()
+        );
+    }
+
+    #[test]
+    fn ak_perf_linear_regression_exposes_p_value_and_stderr() {
+        let x = [1.0, 2.0, 3.0, 4.0, 5.0];
+        let y = [2.0, 4.0, 5.0, 4.0, 5.0];
+        let mut slope = 0.0;
+        let mut intercept = 0.0;
+        let mut r = 0.0;
+        let mut p = 0.0;
+        let mut stderr = 0.0;
+        let code = ak_perf_linear_regression(
+            x.as_ptr(),
+            x.len() as c_int,
+            y.as_ptr(),
+            y.len() as c_int,
+            &mut slope,
+            &mut intercept,
+            &mut r,
+            &mut p,
+            &mut stderr,
+        );
+        assert_eq!(code, AkStatus::Ok.as_c_int());
+        assert!((slope - 0.6).abs() < 1e-12);
+        assert!((intercept - 2.2).abs() < 1e-12);
+        assert!((r - 0.7745966692414835).abs() < 1e-12);
+        assert!((p - 0.12402706265755445).abs() < 1e-9);
+        assert!((stderr - 0.28284271247461895).abs() < 1e-12);
+
+        assert_eq!(
+            ak_perf_linear_regression(
+                x.as_ptr(),
+                x.len() as c_int,
+                y.as_ptr(),
+                y.len() as c_int,
+                &mut slope,
+                &mut intercept,
+                &mut r,
+                &mut p,
+                ptr::null_mut(),
+            ),
+            AkStatus::InvalidArg.as_c_int()
+        );
+    }
+
+    #[test]
+    fn ak_series_rolling_mean_centered_honors_min_periods() {
+        let values = [1.0, 2.0, f64::NAN, 4.0, 5.0];
+        let mut out = [0.0; 5];
+        let code = ak_series_rolling_mean(
+            values.as_ptr(),
+            values.len() as c_int,
+            3,
+            1,
+            1,
+            out.as_mut_ptr(),
+        );
+        assert_eq!(code, AkStatus::Ok.as_c_int());
+        assert!((out[0] - 1.5).abs() < 1e-12);
+        assert!((out[1] - 1.5).abs() < 1e-12);
+        assert!((out[2] - 3.0).abs() < 1e-12);
+        assert!((out[3] - 4.5).abs() < 1e-12);
+        assert!((out[4] - 4.5).abs() < 1e-12);
+
+        let mut out_strict = [0.0; 5];
+        let code = ak_series_rolling_mean(
+            values.as_ptr(),
+            values.len() as c_int,
+            3,
+            3,
+            1,
+            out_strict.as_mut_ptr(),
+        );
+        assert_eq!(code, AkStatus::Ok.as_c_int());
+        for v in out_strict {
+            assert!(v.is_nan());
+        }
+    }
+}
