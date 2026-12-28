@@ -2,6 +2,18 @@ import SwiftUI
 import Charts
 import Foundation
 
+
+// MARK: - PhysioThermalTabView view state
+final class PhysioThermalTabViewState: ObservableObject {
+    @Published var cpInput: Double = 280.0
+    @Published var ftpInput: Double = 275.0
+    @Published var wPrimeInput: Double = 20.0
+    @Published var hrThreshold: Double = 165.0
+    @Published var decayPct: Double = -3.0
+    @Published var hrIncrease: Double = 3.0
+    @Published var targetTemp: Double = 39.0
+}
+
 struct PhysioThermalTabView: View {
     // Local widget defaults from modules/ui/thermal.py.
     static let defaultCP = 280.0
@@ -14,13 +26,7 @@ struct PhysioThermalTabView: View {
     let ride: Ride
     let settings: Settings
     let frame: PhysioFrame
-    @State private var cpInput: Double
-    @State private var ftpInput: Double
-    @State private var wPrimeInput: Double
-    @State private var hrThreshold: Double
-    @State private var decayPct: Double
-    @State private var hrIncrease: Double
-    @State private var targetTemp: Double
+    @StateObject private var state = PhysioThermalTabViewState()
 
     init(ride: Ride, settings: Settings) {
         self.ride = ride
@@ -29,13 +35,13 @@ struct PhysioThermalTabView: View {
         self.frame = processed
         let decay = PhysioThermal.calculateThermalDecay(processed)
         let initialDecay = decay.isSignificant ? decay.decayPctPerC : -3.0
-        _cpInput = State(initialValue: Self.defaultCP)
-        _ftpInput = State(initialValue: Self.defaultFTP)
-        _wPrimeInput = State(initialValue: Self.defaultWPrimeKJ)
-        _hrThreshold = State(initialValue: Self.defaultHRThreshold)
-        _decayPct = State(initialValue: initialDecay)
-        _hrIncrease = State(initialValue: Self.defaultHRIncreasePerC)
-        _targetTemp = State(initialValue: Self.defaultTargetTemp)
+        state.cpInput = Self.defaultCP
+        state.ftpInput = Self.defaultFTP
+        state.wPrimeInput = Self.defaultWPrimeKJ
+        state.hrThreshold = Self.defaultHRThreshold
+        state.decayPct = initialDecay
+        state.hrIncrease = Self.defaultHRIncreasePerC
+        state.targetTemp = Self.defaultTargetTemp
     }
 
     var body: some View {
@@ -138,26 +144,26 @@ struct PhysioThermalTabView: View {
             .font(.callout).foregroundStyle(.secondary)
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
-                PhysioNumberInput(label: "CP [W]", value: $cpInput)
-                PhysioNumberInput(label: "FTP [W]", value: $ftpInput)
-                PhysioNumberInput(label: "W' [kJ]", value: $wPrimeInput)
-                PhysioNumberInput(label: "HR @ próg [bpm]", value: $hrThreshold)
+                PhysioNumberInput(label: "CP [W]", value: Binding(get: { state.cpInput }, set: { state.cpInput = $0 }))
+                PhysioNumberInput(label: "FTP [W]", value: Binding(get: { state.ftpInput }, set: { state.ftpInput = $0 }))
+                PhysioNumberInput(label: "W' [kJ]", value: Binding(get: { state.wPrimeInput }, set: { state.wPrimeInput = $0 }))
+                PhysioNumberInput(label: "HR @ próg [bpm]", value: Binding(get: { state.hrThreshold }, set: { state.hrThreshold = $0 }))
             }
             HStack(spacing: 12) {
-                PhysioNumberInput(label: "Spadek wydajności [%/°C]", value: $decayPct, width: 110)
-                PhysioNumberInput(label: "Wzrost HR [bpm/°C]", value: $hrIncrease, width: 110)
-                PhysioNumberInput(label: "Temperatura rdzenia [°C]", value: $targetTemp, width: 110)
+                PhysioNumberInput(label: "Spadek wydajności [%/°C]", value: Binding(get: { state.decayPct }, set: { state.decayPct = $0 }), width: 110)
+                PhysioNumberInput(label: "Wzrost HR [bpm/°C]", value: Binding(get: { state.hrIncrease }, set: { state.hrIncrease = $0 }), width: 110)
+                PhysioNumberInput(label: "Temperatura rdzenia [°C]", value: Binding(get: { state.targetTemp }, set: { state.targetTemp = $0 }), width: 110)
             }
             Button("↩️ Wstaw CP/FTP/W' z ustawień") {
-                cpInput = settings.cp > 0 ? settings.cp : Self.defaultCP
-                ftpInput = settings.ftp > 0 ? settings.ftp : Self.defaultFTP
-                wPrimeInput = (settings.wPrime > 0 ? settings.wPrime : Self.defaultWPrimeKJ * 1000.0) / 1000.0
+                state.cpInput = settings.cp > 0 ? settings.cp : Self.defaultCP
+                state.ftpInput = settings.ftp > 0 ? settings.ftp : Self.defaultFTP
+                state.wPrimeInput = (settings.wPrime > 0 ? settings.wPrime : Self.defaultWPrimeKJ * 1000.0) / 1000.0
             }
         }
         let prediction = PhysioThermal.predictThermalPerformance(
-            cp: cpInput, ftp: ftpInput, wPrime: wPrimeInput,
-            baselineHR: hrThreshold, targetTemp: targetTemp,
-            decayPctPerC: decayPct, hrIncreasePerC: hrIncrease
+            cp: state.cpInput, ftp: state.ftpInput, wPrime: state.wPrimeInput,
+            baselineHR: state.hrThreshold, targetTemp: state.targetTemp,
+            decayPctPerC: state.decayPct, hrIncreasePerC: state.hrIncrease
         )
         PhysioSectionTitle(text: "📉 Prognoza Degradacji Wydajności")
         PhysioMetricRow(cards: [
@@ -170,8 +176,8 @@ struct PhysioThermalTabView: View {
         ])
         PhysioSectionTitle(text: "📊 Krzywa Degradacji CP vs Temperatura")
         let temps = physioThermalTempGrid()
-        let cpVals = temps.map { PhysioThermal.predictThermalPerformance(cp: cpInput, ftp: ftpInput, wPrime: wPrimeInput, baselineHR: hrThreshold, targetTemp: $0, decayPctPerC: decayPct, hrIncreasePerC: hrIncrease).cpDegraded }
-        let ftpVals = temps.map { PhysioThermal.predictThermalPerformance(cp: cpInput, ftp: ftpInput, wPrime: wPrimeInput, baselineHR: hrThreshold, targetTemp: $0, decayPctPerC: decayPct, hrIncreasePerC: hrIncrease).ftpDegraded }
+        let cpVals = temps.map { PhysioThermal.predictThermalPerformance(cp: state.cpInput, ftp: state.ftpInput, wPrime: state.wPrimeInput, baselineHR: state.hrThreshold, targetTemp: $0, decayPctPerC: state.decayPct, hrIncreasePerC: state.hrIncrease).cpDegraded }
+        let ftpVals = temps.map { PhysioThermal.predictThermalPerformance(cp: state.cpInput, ftp: state.ftpInput, wPrime: state.wPrimeInput, baselineHR: state.hrThreshold, targetTemp: $0, decayPctPerC: state.decayPct, hrIncreasePerC: state.hrIncrease).ftpDegraded }
         PhysioLineChart(
             title: "Degradacja Mocy Krytycznej i FTP w Funkcji Temperatury",
             xLabel: "Temperatura Rdzenia [°C]",
@@ -180,10 +186,10 @@ struct PhysioThermalTabView: View {
                 PhysioChartSeries(name: "CP [W]", color: .blue, points: physioLinePoints(x: temps, y: cpVals)),
                 PhysioChartSeries(name: "FTP [W]", color: .orange, points: physioLinePoints(x: temps, y: ftpVals))
             ],
-            vLines: [targetTemp],
+            vLines: [state.targetTemp],
             height: 230
         )
-        conclusions(prediction: prediction, targetTemp: targetTemp, decayRes: decayRes, decayPct: decayPct, hrIncrease: hrIncrease)
+        conclusions(prediction: prediction, targetTemp: state.targetTemp, decayRes: decayRes, decayPct: state.decayPct, hrIncrease: state.hrIncrease)
     }
 
     @ViewBuilder
@@ -192,7 +198,7 @@ struct PhysioThermalTabView: View {
             PhysioWarningText(
                 text: String(
                     format: "🔴 Wysoki koszt termiczny przy %.1f°C:\n• CP spada o %.0f%% (z %.0f do %.0f W)\n• HR rośnie o +%.0f bpm przy tej samej mocy\n• Czas do wyczerpania skraca się o %.0f%%\nRekomendacja: Pre-cooling, aktywne chłodzenie, redukcja tempa o %.0f%%",
-                    targetTemp, prediction.cpLossPct, prediction.cpBaseline, prediction.cpDegraded,
+                    state.targetTemp, prediction.cpLossPct, prediction.cpBaseline, prediction.cpDegraded,
                     prediction.hrCostIncrease, prediction.tteReductionPct, prediction.cpLossPct
                 ),
                 color: .red
@@ -201,13 +207,13 @@ struct PhysioThermalTabView: View {
             PhysioWarningText(
                 text: String(
                     format: "⚠️ Umiarkowany koszt termiczny przy %.1f°C:\n• Spadek mocy: %.1f%%\n• Wzrost HR: +%.0f bpm\nRekomendacja: Nawadnianie, chłodzenie nadgarstków, monitorowanie HSI",
-                    targetTemp, prediction.cpLossPct, prediction.hrCostIncrease
+                    state.targetTemp, prediction.cpLossPct, prediction.hrCostIncrease
                 ),
                 color: .orange
             )
         } else {
             PhysioWarningText(
-                text: String(format: "✅ Niski koszt termiczny przy %.1f°C — wydajność zbliżona do optymalnej.", targetTemp),
+                text: String(format: "✅ Niski koszt termiczny przy %.1f°C — wydajność zbliżona do optymalnej.", state.targetTemp),
                 color: .green
             )
         }
@@ -215,7 +221,7 @@ struct PhysioThermalTabView: View {
             title: "📖 Model i Metodologia",
             text: String(
                 format: "CP_degraded = CP × (1 + dEF/dT × ΔT), gdzie dEF/dT = %.1f%%/°C (wykryty: %.2f), ΔT = %.1f°C.\nW'_degraded = W' × (1 + dEF/dT × 1.5 × ΔT) – W' degraduje szybciej, bo ciepło zwiększa koszt glikolityczny.\nHR_at_threshold = HR_baseline + %.1f × ΔT.\nTTE_reduction = 5%% × ΔT.\nŹródła: WKO5 Thermal Decay Model, INSCYD VLaMax × Temperature, Périard et al. (2015).",
-                decayPct, decayRes.decayPctPerC, prediction.tempDelta, hrIncrease
+                state.decayPct, decayRes.decayPctPerC, prediction.tempDelta, state.hrIncrease
             )
         )
     }

@@ -76,11 +76,17 @@ enum AKPerfIntervalsCalculator {
     }
 }
 
+
+// MARK: - AKPerfIntervalsTabView view state
+final class AKPerfIntervalsTabViewState: ObservableObject {
+    @Published var cciBreakpoint: Double = 0
+}
+
 struct AKPerfIntervalsTabView: View {
+    @StateObject private var state = AKPerfIntervalsTabViewState()
     let settings: Settings
     private let pulse: AKPerfPulsePowerData
     private let ge: AKPerfGrossEfficiencyData
-    @State private var cciBreakpoint: Double = 0
 
     init(ride: Ride, settings: Settings) {
         self.settings = settings
@@ -198,8 +204,8 @@ struct AKPerfIntervalsTabView: View {
                     .font(.system(size: 11))
                     .foregroundColor(AKPerfTheme.mutedText)
                 Stepper(
-                    "CCI Breakpoint (W): \(AKPerfMath.formatFixed(cciBreakpoint, 0))",
-                    value: $cciBreakpoint, in: 0...600, step: 5
+                    "CCI Breakpoint (W): \(AKPerfMath.formatFixed(state.cciBreakpoint, 0))",
+                    value: Binding(get: { state.cciBreakpoint }, set: { state.cciBreakpoint = $0 }), in: 0...600, step: 5
                 )
                 .frame(width: 280)
                 .help("Moc przy której załamuje się Pulse Power. Wartość 0 = użyj automatycznie wykrytego.")

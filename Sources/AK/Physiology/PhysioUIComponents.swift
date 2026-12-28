@@ -138,7 +138,24 @@ private func physioNearestPoint(_ points: [PhysioChartPoint], x: Double) -> Phys
     return best
 }
 
+
+// MARK: - PhysioLineChart view state
+final class PhysioLineChartState: ObservableObject {
+    @Published var zoomScale: Double = 1.0
+    @Published var centerFraction: Double = 0.5
+    @Published var zoomGestureBase: Double = 1.0
+    @Published var panBaseCenter: Double? = nil
+    @Published var hoverX: Double? = nil
+    @Published var hoverItems: [PhysioChartHoverItem] = []
+    @Published var hoverPixelX: CGFloat = 0
+    @Published var dragStartX: Double? = nil
+    @Published var dragCurrentX: Double? = nil
+    @Published var dragStartPixel: CGFloat? = nil
+    @Published var dragCurrentPixel: CGFloat? = nil
+}
+
 struct PhysioLineChart: View {
+    @StateObject private var state = PhysioLineChartState()
     let title: String
     var xLabel: String = ""
     var yLabel: String = ""
@@ -148,17 +165,6 @@ struct PhysioLineChart: View {
     var height: CGFloat = 250
     var onRangeSelect: ((Double, Double) -> Void)? = nil
 
-    @State private var zoomScale: Double = 1.0
-    @State private var centerFraction: Double = 0.5
-    @State private var zoomGestureBase: Double = 1.0
-    @State private var panBaseCenter: Double? = nil
-    @State private var hoverX: Double? = nil
-    @State private var hoverItems: [PhysioChartHoverItem] = []
-    @State private var hoverPixelX: CGFloat = 0
-    @State private var dragStartX: Double? = nil
-    @State private var dragCurrentX: Double? = nil
-    @State private var dragStartPixel: CGFloat? = nil
-    @State private var dragCurrentPixel: CGFloat? = nil
 
     var showsLegend: Bool {
         return series.count > 1
@@ -170,7 +176,7 @@ struct PhysioLineChart: View {
 
     private var visibleDomain: ClosedRange<Double> {
         let range = fullXRange
-        return physioVisibleDomain(lo: range.0, hi: range.1, zoom: zoomScale, center: centerFraction)
+        return physioVisibleDomain(lo: range.0, hi: range.1, zoom: state.zoomScale, center: state.centerFraction)
     }
 
     var body: some View {
@@ -180,7 +186,7 @@ struct PhysioLineChart: View {
                     Text(title).font(.headline)
                 }
                 Spacer()
-                if zoomScale > 1.001 {
+                if state.zoomScale > 1.001 {
                     Button("Reset") { resetZoom() }
                         .buttonStyle(.borderless)
                         .font(.caption)
@@ -228,17 +234,17 @@ struct PhysioLineChart: View {
                         .foregroundStyle(Color.orange.opacity(0.5))
                         .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
                 }
-                if let hx = hoverX, visibleDomain.contains(hx) {
+                if let hx = state.hoverX, visibleDomain.contains(hx) {
                     RuleMark(x: .value("HoverX", hx))
                         .foregroundStyle(Color.gray.opacity(0.6))
                         .lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 2]))
                 }
-                if let ds = dragStartX, visibleDomain.contains(ds) {
+                if let ds = state.dragStartX, visibleDomain.contains(ds) {
                     RuleMark(x: .value("SelStart", ds))
                         .foregroundStyle(Color.orange)
                         .lineStyle(StrokeStyle(lineWidth: 1))
                 }
-                if let dc = dragCurrentX, visibleDomain.contains(dc) {
+                if let dc = state.dragCurrentX, visibleDomain.contains(dc) {
                     RuleMark(x: .value("SelCurrent", dc))
                         .foregroundStyle(Color.orange)
                         .lineStyle(StrokeStyle(lineWidth: 1))
@@ -259,8 +265,8 @@ struct PhysioLineChart: View {
                                 case .active(let location):
                                     updateHover(location: location, plotRect: plotRect)
                                 case .ended:
-                                    hoverX = nil
-                                    hoverItems = []
+                                    state.hoverX = nil
+                                    state.hoverItems = []
                                 }
                             }
                             .gesture(
@@ -274,20 +280,20 @@ struct PhysioLineChart: View {
                                         let startX = domain.lowerBound + physioClampValue(startRel, 0.0, 1.0) * span
                                         let currentX = domain.lowerBound + physioClampValue(currentRel, 0.0, 1.0) * span
                                         if onRangeSelect != nil {
-                                            dragStartX = startX
-                                            dragCurrentX = currentX
-                                            dragStartPixel = value.startLocation.x
-                                            dragCurrentPixel = value.location.x
-                                        } else if zoomScale > 1.001 {
-                                            if panBaseCenter == nil { panBaseCenter = centerFraction }
-                                            let base = panBaseCenter ?? centerFraction
-                                            let delta = -Double(value.translation.width / width) / zoomScale
-                                            centerFraction = physioClampValue(base + delta, 0.0, 1.0)
+                                            state.dragStartX = startX
+                                            state.dragCurrentX = currentX
+                                            state.dragStartPixel = value.startLocation.x
+                                            state.dragCurrentPixel = value.location.x
+                                        } else if state.zoomScale > 1.001 {
+                                            if state.panBaseCenter == nil { state.panBaseCenter = state.centerFraction }
+                                            let base = state.panBaseCenter ?? state.centerFraction
+                                            let delta = -Double(value.translation.width / width) / state.zoomScale
+                                            state.centerFraction = physioClampValue(base + delta, 0.0, 1.0)
                                         }
                                     }
                                     .onEnded { _ in
                                         if onRangeSelect != nil,
-                                           let sx = dragStartX, let ex = dragCurrentX {
+                                           let sx = state.dragStartX, let ex = state.dragCurrentX {
                                             let lo = Swift.min(sx, ex)
                                             let hi = Swift.max(sx, ex)
                                             let domain = visibleDomain
@@ -296,25 +302,25 @@ struct PhysioLineChart: View {
                                                 onRangeSelect?(lo, hi)
                                             }
                                         }
-                                        dragStartX = nil
-                                        dragCurrentX = nil
-                                        dragStartPixel = nil
-                                        dragCurrentPixel = nil
-                                        panBaseCenter = nil
+                                        state.dragStartX = nil
+                                        state.dragCurrentX = nil
+                                        state.dragStartPixel = nil
+                                        state.dragCurrentPixel = nil
+                                        state.panBaseCenter = nil
                                     }
                             )
                             .simultaneousGesture(
                                 MagnificationGesture()
                                     .onChanged { value in
-                                        let target = physioClampValue(zoomGestureBase * Double(value), 1.0, 50.0)
-                                        zoomScale = target
-                                        if target <= 1.001 { centerFraction = 0.5 }
+                                        let target = physioClampValue(state.zoomGestureBase * Double(value), 1.0, 50.0)
+                                        state.zoomScale = target
+                                        if target <= 1.001 { state.centerFraction = 0.5 }
                                     }
                                     .onEnded { _ in
-                                        zoomGestureBase = zoomScale
+                                        state.zoomGestureBase = state.zoomScale
                                     }
                             )
-                        if let startPixel = dragStartPixel, let currentPixel = dragCurrentPixel, onRangeSelect != nil {
+                        if let startPixel = state.dragStartPixel, let currentPixel = state.dragCurrentPixel, onRangeSelect != nil {
                             let x0 = Swift.min(startPixel, currentPixel)
                             let w = abs(currentPixel - startPixel)
                             Rectangle()
@@ -323,12 +329,12 @@ struct PhysioLineChart: View {
                                 .offset(x: x0, y: plotRect.minY)
                                 .allowsHitTesting(false)
                         }
-                        if let hx = hoverX, !hoverItems.isEmpty {
+                        if let hx = state.hoverX, !state.hoverItems.isEmpty {
                             PhysioChartTooltip(
                                 title: xLabel.isEmpty ? String(format: "X: %.1f", hx) : String(format: "%@: %.1f", xLabel, hx),
-                                items: hoverItems
+                                items: state.hoverItems
                             )
-                            .offset(x: physioTooltipOffset(pixelX: hoverPixelX, totalWidth: geometry.size.width), y: 4)
+                            .offset(x: physioTooltipOffset(pixelX: state.hoverPixelX, totalWidth: geometry.size.width), y: 4)
                             .allowsHitTesting(false)
                         }
                     }
@@ -354,52 +360,66 @@ struct PhysioLineChart: View {
         let width = Swift.max(plotRect.width, 1)
         let rel = (location.x - plotRect.minX) / width
         if rel < 0 || rel > 1 || location.y < plotRect.minY || location.y > plotRect.maxY {
-            hoverX = nil
-            hoverItems = []
+            state.hoverX = nil
+            state.hoverItems = []
             return
         }
         let domain = visibleDomain
         let x = domain.lowerBound + Double(rel) * (domain.upperBound - domain.lowerBound)
-        hoverX = x
-        hoverPixelX = location.x
+        state.hoverX = x
+        state.hoverPixelX = location.x
         var items: [PhysioChartHoverItem] = []
         for s in series {
             if let p = physioNearestPoint(s.points, x: x) {
                 items.append(PhysioChartHoverItem(name: s.name, color: s.color, value: p.y))
             }
         }
-        hoverItems = items
+        state.hoverItems = items
     }
 
     private func zoom(by factor: Double) {
-        let newZoom = physioClampValue(zoomScale * factor, 1.0, 50.0)
-        guard newZoom != zoomScale else { return }
+        let newZoom = physioClampValue(state.zoomScale * factor, 1.0, 50.0)
+        guard newZoom != state.zoomScale else { return }
         let range = fullXRange
         let fullSpan = range.1 - range.0
         let oldDomain = visibleDomain
         let oldSpan = oldDomain.upperBound - oldDomain.lowerBound
-        let anchorX = hoverX.map { physioClampValue($0, oldDomain.lowerBound, oldDomain.upperBound) }
+        let anchorX = state.hoverX.map { physioClampValue($0, oldDomain.lowerBound, oldDomain.upperBound) }
             ?? (oldDomain.lowerBound + oldSpan / 2.0)
         let fraction = oldSpan > 0 ? (anchorX - oldDomain.lowerBound) / oldSpan : 0.5
         let newSpan = fullSpan / newZoom
         let newStart = anchorX - fraction * newSpan
-        zoomScale = newZoom
-        zoomGestureBase = newZoom
+        state.zoomScale = newZoom
+        state.zoomGestureBase = newZoom
         if newZoom <= 1.001 {
-            centerFraction = 0.5
+            state.centerFraction = 0.5
         } else if fullSpan > 0 {
-            centerFraction = physioClampValue((newStart - range.0 + newSpan / 2.0) / fullSpan, 0.0, 1.0)
+            state.centerFraction = physioClampValue((newStart - range.0 + newSpan / 2.0) / fullSpan, 0.0, 1.0)
         }
     }
 
     private func resetZoom() {
-        zoomScale = 1.0
-        centerFraction = 0.5
-        zoomGestureBase = 1.0
+        state.zoomScale = 1.0
+        state.centerFraction = 0.5
+        state.zoomGestureBase = 1.0
     }
 }
 
+
+// MARK: - PhysioScatterChart view state
+final class PhysioScatterChartState: ObservableObject {
+    @Published var zoomScale: Double = 1.0
+    @Published var centerX: Double = 0.5
+    @Published var centerY: Double = 0.5
+    @Published var zoomGestureBase: Double = 1.0
+    @Published var panBaseX: Double? = nil
+    @Published var panBaseY: Double? = nil
+    @Published var hoveredIndex: Int? = nil
+    @Published var hoverPixelX: CGFloat = 0
+}
+
 struct PhysioScatterChart: View {
+    @StateObject private var state = PhysioScatterChartState()
     let title: String
     var xLabel: String = ""
     var yLabel: String = ""
@@ -408,14 +428,6 @@ struct PhysioScatterChart: View {
     var hLines: [PhysioRefLine] = []
     var height: CGFloat = 260
 
-    @State private var zoomScale: Double = 1.0
-    @State private var centerX: Double = 0.5
-    @State private var centerY: Double = 0.5
-    @State private var zoomGestureBase: Double = 1.0
-    @State private var panBaseX: Double? = nil
-    @State private var panBaseY: Double? = nil
-    @State private var hoveredIndex: Int? = nil
-    @State private var hoverPixelX: CGFloat = 0
 
     private var fullXRange: (Double, Double) {
         return physioPaddedDomain(physioPointsXDomain(points).0, physioPointsXDomain(points).1)
@@ -426,11 +438,11 @@ struct PhysioScatterChart: View {
     }
 
     private var visibleXDomain: ClosedRange<Double> {
-        return physioVisibleDomain(lo: fullXRange.0, hi: fullXRange.1, zoom: zoomScale, center: centerX)
+        return physioVisibleDomain(lo: fullXRange.0, hi: fullXRange.1, zoom: state.zoomScale, center: state.centerX)
     }
 
     private var visibleYDomain: ClosedRange<Double> {
-        return physioVisibleDomain(lo: fullYRange.0, hi: fullYRange.1, zoom: zoomScale, center: centerY)
+        return physioVisibleDomain(lo: fullYRange.0, hi: fullYRange.1, zoom: state.zoomScale, center: state.centerY)
     }
 
     var body: some View {
@@ -438,7 +450,7 @@ struct PhysioScatterChart: View {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 if !title.isEmpty { Text(title).font(.headline) }
                 Spacer()
-                if zoomScale > 1.001 {
+                if state.zoomScale > 1.001 {
                     Button("Reset") { resetZoom() }
                         .buttonStyle(.borderless)
                         .font(.caption)
@@ -456,7 +468,7 @@ struct PhysioScatterChart: View {
                         x: .value("X", pPair.element.x),
                         y: .value("Y", pPair.element.y)
                     )
-                    .foregroundStyle(pointColor.opacity(hoveredIndex == pPair.offset ? 1.0 : 0.65))
+                    .foregroundStyle(pointColor.opacity(state.hoveredIndex == pPair.offset ? 1.0 : 0.65))
                 }
                 ForEach(Array(hLines.enumerated()), id: \.offset) { pair in
                     RuleMark(y: .value("Ref", hLines[pair.offset].value))
@@ -479,42 +491,42 @@ struct PhysioScatterChart: View {
                                 case .active(let location):
                                     updateHover(location: location, plotRect: plotRect)
                                 case .ended:
-                                    hoveredIndex = nil
+                                    state.hoveredIndex = nil
                                 }
                             }
                             .gesture(
                                 DragGesture(minimumDistance: 5)
                                     .onChanged { value in
-                                        guard zoomScale > 1.001 else { return }
+                                        guard state.zoomScale > 1.001 else { return }
                                         let width = Swift.max(plotRect.width, 1)
                                         let heightPx = Swift.max(plotRect.height, 1)
-                                        if panBaseX == nil { panBaseX = centerX }
-                                        if panBaseY == nil { panBaseY = centerY }
-                                        let dx = -Double(value.translation.width / width) / zoomScale
-                                        let dy = Double(value.translation.height / heightPx) / zoomScale
-                                        centerX = physioClampValue((panBaseX ?? centerX) + dx, 0.0, 1.0)
-                                        centerY = physioClampValue((panBaseY ?? centerY) + dy, 0.0, 1.0)
+                                        if state.panBaseX == nil { state.panBaseX = state.centerX }
+                                        if state.panBaseY == nil { state.panBaseY = state.centerY }
+                                        let dx = -Double(value.translation.width / width) / state.zoomScale
+                                        let dy = Double(value.translation.height / heightPx) / state.zoomScale
+                                        state.centerX = physioClampValue((state.panBaseX ?? state.centerX) + dx, 0.0, 1.0)
+                                        state.centerY = physioClampValue((state.panBaseY ?? state.centerY) + dy, 0.0, 1.0)
                                     }
                                     .onEnded { _ in
-                                        panBaseX = nil
-                                        panBaseY = nil
+                                        state.panBaseX = nil
+                                        state.panBaseY = nil
                                     }
                             )
                             .simultaneousGesture(
                                 MagnificationGesture()
                                     .onChanged { value in
-                                        let target = physioClampValue(zoomGestureBase * Double(value), 1.0, 50.0)
-                                        zoomScale = target
+                                        let target = physioClampValue(state.zoomGestureBase * Double(value), 1.0, 50.0)
+                                        state.zoomScale = target
                                         if target <= 1.001 {
-                                            centerX = 0.5
-                                            centerY = 0.5
+                                            state.centerX = 0.5
+                                            state.centerY = 0.5
                                         }
                                     }
                                     .onEnded { _ in
-                                        zoomGestureBase = zoomScale
+                                        state.zoomGestureBase = state.zoomScale
                                     }
                             )
-                        if let idx = hoveredIndex, idx >= 0, idx < points.count {
+                        if let idx = state.hoveredIndex, idx >= 0, idx < points.count {
                             let p = points[idx]
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(xLabel.isEmpty ? "X: \(physioChartNumber(p.x))" : "\(xLabel): \(physioChartNumber(p.x))")
@@ -526,7 +538,7 @@ struct PhysioScatterChart: View {
                             .frame(width: 190, alignment: .leading)
                             .background(RoundedRectangle(cornerRadius: 6).fill(Color.gray.opacity(0.15)))
                             .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.gray.opacity(0.3), lineWidth: 1))
-                            .offset(x: physioTooltipOffset(pixelX: hoverPixelX, totalWidth: geometry.size.width), y: 4)
+                            .offset(x: physioTooltipOffset(pixelX: state.hoverPixelX, totalWidth: geometry.size.width), y: 4)
                             .allowsHitTesting(false)
                         }
                     }
@@ -549,7 +561,7 @@ struct PhysioScatterChart: View {
     private func updateHover(location: CGPoint, plotRect: CGRect) {
         if location.x < plotRect.minX || location.x > plotRect.maxX
             || location.y < plotRect.minY || location.y > plotRect.maxY || points.isEmpty {
-            hoveredIndex = nil
+            state.hoveredIndex = nil
             return
         }
         let domainX = visibleXDomain
@@ -569,26 +581,26 @@ struct PhysioScatterChart: View {
                 bestIdx = i
             }
         }
-        hoveredIndex = bestIdx
-        hoverPixelX = location.x
+        state.hoveredIndex = bestIdx
+        state.hoverPixelX = location.x
     }
 
     private func zoom(by factor: Double) {
-        let newZoom = physioClampValue(zoomScale * factor, 1.0, 50.0)
-        guard newZoom != zoomScale else { return }
-        zoomScale = newZoom
-        zoomGestureBase = newZoom
+        let newZoom = physioClampValue(state.zoomScale * factor, 1.0, 50.0)
+        guard newZoom != state.zoomScale else { return }
+        state.zoomScale = newZoom
+        state.zoomGestureBase = newZoom
         if newZoom <= 1.001 {
-            centerX = 0.5
-            centerY = 0.5
+            state.centerX = 0.5
+            state.centerY = 0.5
         }
     }
 
     private func resetZoom() {
-        zoomScale = 1.0
-        centerX = 0.5
-        centerY = 0.5
-        zoomGestureBase = 1.0
+        state.zoomScale = 1.0
+        state.centerX = 0.5
+        state.centerY = 0.5
+        state.zoomGestureBase = 1.0
     }
 }
 
@@ -599,7 +611,15 @@ struct PhysioBarItem: Identifiable {
     let color: Color
 }
 
+
+// MARK: - PhysioBarChart view state
+final class PhysioBarChartState: ObservableObject {
+    @Published var hoveredIndex: Int? = nil
+    @Published var hoverPixelX: CGFloat = 0
+}
+
 struct PhysioBarChart: View {
+    @StateObject private var state = PhysioBarChartState()
     let title: String
     var xLabel: String = ""
     var yLabel: String = ""
@@ -607,8 +627,6 @@ struct PhysioBarChart: View {
     var hLines: [PhysioRefLine] = []
     var height: CGFloat = 240
 
-    @State private var hoveredIndex: Int? = nil
-    @State private var hoverPixelX: CGFloat = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -642,17 +660,17 @@ struct PhysioBarChart: View {
                                     let rel = (location.x - plotRect.minX) / width
                                     if items.isEmpty || rel < 0 || rel > 1
                                         || location.y < plotRect.minY || location.y > plotRect.maxY {
-                                        hoveredIndex = nil
+                                        state.hoveredIndex = nil
                                     } else {
                                         let idx = Int(rel * CGFloat(items.count))
-                                        hoveredIndex = Swift.min(items.count - 1, Swift.max(0, idx))
-                                        hoverPixelX = location.x
+                                        state.hoveredIndex = Swift.min(items.count - 1, Swift.max(0, idx))
+                                        state.hoverPixelX = location.x
                                     }
                                 case .ended:
-                                    hoveredIndex = nil
+                                    state.hoveredIndex = nil
                                 }
                             }
-                        if let idx = hoveredIndex, idx >= 0, idx < items.count {
+                        if let idx = state.hoveredIndex, idx >= 0, idx < items.count {
                             let item = items[idx]
                             PhysioChartTooltip(
                                 title: xLabel.isEmpty ? item.label : "\(xLabel): \(item.label)",
@@ -662,7 +680,7 @@ struct PhysioBarChart: View {
                                     value: item.value
                                 )]
                             )
-                            .offset(x: physioTooltipOffset(pixelX: hoverPixelX, totalWidth: geometry.size.width), y: 4)
+                            .offset(x: physioTooltipOffset(pixelX: state.hoverPixelX, totalWidth: geometry.size.width), y: 4)
                             .allowsHitTesting(false)
                         }
                     }
@@ -778,6 +796,15 @@ struct PhysioNumberInput: View {
     }
 }
 
+
+// MARK: - PhysioNotesSection view state
+final class PhysioNotesSectionState: ObservableObject {
+    @Published var noteText: String = ""
+    @Published var message: String? = nil
+    @Published var noteTime: Double = 0.0
+    @Published var notes: [[String: Any]] = []
+}
+
 struct PhysioNotesSection: View {
     let trainingFile: String
     let metric: String
@@ -785,10 +812,7 @@ struct PhysioNotesSection: View {
     let notesTitle: String
     let placeholder: String
 
-    @State private var noteTime: Double
-    @State private var noteText: String = ""
-    @State private var notes: [[String: Any]] = []
-    @State private var message: String? = nil
+    @StateObject private var state = PhysioNotesSectionState()
     private let store: HistoryTrainingNotes
 
     init(trainingFile: String, metric: String, maxTimeMinutes: Double, notesTitle: String, placeholder: String) {
@@ -800,7 +824,7 @@ struct PhysioNotesSection: View {
         self.notesTitle = notesTitle
         self.placeholder = placeholder
         self.store = HistoryTrainingNotes()
-        _noteTime = State(initialValue: initialMinutes)
+        state.noteTime = initialMinutes
     }
 
     var body: some View {
@@ -808,13 +832,13 @@ struct PhysioNotesSection: View {
             DisclosureGroup("📝 Dodaj Notatkę do tej Analizy") {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(alignment: .bottom, spacing: 8) {
-                        PhysioNumberInput(label: "Czas (min)", value: $noteTime, width: 90)
-                        TextField(placeholder, text: $noteText)
+                        PhysioNumberInput(label: "Czas (min)", value: Binding(get: { state.noteTime }, set: { state.noteTime = $0 }), width: 90)
+                        TextField(placeholder, text: Binding(get: { state.noteText }, set: { state.noteText = $0 }))
                             .textFieldStyle(.roundedBorder)
                     }
                     HStack(spacing: 8) {
                         Button("➕ Dodaj Notatkę") { addNote() }
-                        if let message = message {
+                        if let message = state.message {
                             Text(message).font(.caption).foregroundStyle(.secondary)
                         }
                     }
@@ -822,10 +846,10 @@ struct PhysioNotesSection: View {
                 .padding(.top, 4)
             }
             .padding(6)
-            if !notes.isEmpty {
+            if !state.notes.isEmpty {
                 Text(notesTitle).font(.headline)
-                ForEach(Array(notes.enumerated()), id: \.offset) { pair in
-                    let note = notes[pair.offset]
+                ForEach(Array(state.notes.enumerated()), id: \.offset) { pair in
+                    let note = state.notes[pair.offset]
                     HStack(alignment: .top, spacing: 8) {
                         Text(physioNoteLine(note))
                             .font(.callout)
@@ -844,32 +868,32 @@ struct PhysioNotesSection: View {
 
     private func reload() {
         guard !trainingFile.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            notes = []
+            state.notes = []
             return
         }
-        notes = store.getNotesForMetric(trainingFile, metric: metric)
+        state.notes = store.getNotesForMetric(trainingFile, metric: metric)
     }
 
     private func addNote() {
-        let text = noteText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = state.noteText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else {
-            message = "Wpisz tekst notatki!"
+            state.message = "Wpisz tekst notatki!"
             return
         }
         guard !trainingFile.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            message = "Brak nazwy pliku treningowego."
+            state.message = "Brak nazwy pliku treningowego."
             return
         }
-        let clampedTime = Swift.min(Swift.max(noteTime, 0.0), maxTimeMinutes)
+        let clampedTime = Swift.min(Swift.max(state.noteTime, 0.0), maxTimeMinutes)
         _ = store.addNote(trainingFile, timeMinute: clampedTime, metric: metric, text: text)
-        noteText = ""
-        message = String(format: "✅ Notatka: %@ @ %.1f min", text, clampedTime)
+        state.noteText = ""
+        state.message = String(format: "✅ Notatka: %@ @ %.1f min", text, clampedTime)
         reload()
     }
 
     private func deleteNote(at index: Int) {
-        guard index >= 0, index < notes.count else { return }
-        let target = notes[index]
+        guard index >= 0, index < state.notes.count else { return }
+        let target = state.notes[index]
         let allNotes = store.notesList(trainingFile)
         var globalIndex: Int? = nil
         for (i, candidate) in allNotes.enumerated() where physioNotesMatch(candidate, target) {

@@ -1,11 +1,17 @@
 import Foundation
 import SwiftUI
 
+
+// MARK: - AKPerfHeartRateTabView view state
+final class AKPerfHeartRateTabViewState: ObservableObject {
+    @Published var startText: String = ""
+    @Published var endText: String = ""
+}
+
 struct AKPerfHeartRateTabView: View {
     let settings: Settings
     private let frame: AKPerfFrame
-    @State private var startText: String
-    @State private var endText: String
+    @StateObject private var state = AKPerfHeartRateTabViewState()
 
     init(ride: Ride, settings: Settings) {
         self.settings = settings
@@ -16,8 +22,8 @@ struct AKPerfHeartRateTabView: View {
         let maxTime = AKPerfMath.nanMax(time)
         let startDefault = minTime.isFinite ? AKPerfMath.formatHMS(minTime) : "00:00:00"
         let endDefault = maxTime.isFinite ? AKPerfMath.formatHMS(maxTime) : "00:00:00"
-        _startText = State(initialValue: startDefault)
-        _endText = State(initialValue: endDefault)
+        state.startText = startDefault
+        state.endText = endDefault
     }
 
     private var hrAvailable: Bool {
@@ -51,7 +57,7 @@ struct AKPerfHeartRateTabView: View {
                 Text("Start (hh:mm:ss/mm:ss)")
                     .font(.system(size: 11))
                     .foregroundColor(AKPerfTheme.mutedText)
-                TextField("Start", text: $startText)
+                TextField("Start", text: Binding(get: { state.startText }, set: { state.startText = $0 }))
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 180)
             }
@@ -59,14 +65,14 @@ struct AKPerfHeartRateTabView: View {
                 Text("Koniec (hh:mm:ss/mm:ss)")
                     .font(.system(size: 11))
                     .foregroundColor(AKPerfTheme.mutedText)
-                TextField("Koniec", text: $endText)
+                TextField("Koniec", text: Binding(get: { state.endText }, set: { state.endText = $0 }))
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 180)
             }
         }
 
-        if let startS = AKPerfMath.parseTimeToSeconds(startText),
-           let endS = AKPerfMath.parseTimeToSeconds(endText) {
+        if let startS = AKPerfMath.parseTimeToSeconds(state.startText),
+           let endS = AKPerfMath.parseTimeToSeconds(state.endText) {
             if startS >= endS {
                 AKPerfCallout(kind: .error, text: "Czas końcowy musi być większy niż startowy.")
             } else {

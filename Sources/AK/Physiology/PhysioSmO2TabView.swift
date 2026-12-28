@@ -2,12 +2,18 @@ import SwiftUI
 import Charts
 import Foundation
 
+
+// MARK: - PhysioSmO2TabView view state
+final class PhysioSmO2TabViewState: ObservableObject {
+    @Published var startSec: Double = 600
+    @Published var endSec: Double = 1200
+}
+
 struct PhysioSmO2TabView: View {
+    @StateObject private var state = PhysioSmO2TabViewState()
     let ride: Ride
     let settings: Settings
     let frame: PhysioFrame
-    @State private var startSec: Double = 600
-    @State private var endSec: Double = 1200
 
     init(ride: Ride, settings: Settings) {
         self.ride = ride
@@ -48,8 +54,8 @@ struct PhysioSmO2TabView: View {
         )
         PhysioInfoText(text: "💡 ANALIZA MANUALNA: Zaznacz obszar na wykresie poniżej (kliknij i przeciągnij), aby sprawdzić nachylenie lokalne.")
         HStack {
-            PhysioRangeInput(label: "Start [s]", value: $startSec)
-            PhysioRangeInput(label: "Koniec [s]", value: $endSec)
+            PhysioRangeInput(label: "Start [s]", value: Binding(get: { state.startSec }, set: { state.startSec = $0 }))
+            PhysioRangeInput(label: "Koniec [s]", value: Binding(get: { state.endSec }, set: { state.endSec = $0 }))
         }
         intervalSection(frame: frame)
         advancedSection(frame: frame)
@@ -60,8 +66,8 @@ struct PhysioSmO2TabView: View {
     private func intervalSection(frame: PhysioFrame) -> some View {
         let time = frame.colOrEmpty("time")
         let smo2 = frame.colOrEmpty("smo2")
-        let idx = physioIndicesInRange(time: time, limit: smo2.count, start: startSec, end: endSec)
-        if idx.isEmpty || endSec <= startSec {
+        let idx = physioIndicesInRange(time: time, limit: smo2.count, start: state.startSec, end: state.endSec)
+        if idx.isEmpty || state.endSec <= state.startSec {
             PhysioWarningText(text: "Brak danych w wybranym zakresie.", color: .orange)
         } else {
             let intTime = idx.map { time[$0] }
@@ -73,7 +79,7 @@ struct PhysioSmO2TabView: View {
             let avgWatts = PhysioMath.mean(intWatts)
             let avgSmo2 = PhysioMath.mean(intSmo2)
             let avgTHB = intTHB.map { PhysioMath.mean($0) }
-            let durSec = endSec - startSec
+            let durSec = state.endSec - state.startSec
             let lr = try? PhysioMath.linregress(intTime, intSmo2)
             let slope = lr?.slope ?? 0
             let intercept = lr?.intercept ?? 0
@@ -81,7 +87,7 @@ struct PhysioSmO2TabView: View {
             let cadence = frame.colOrEmpty("cadence")
             let intCadence = idx.map { $0 < cadence.count ? cadence[$0] : Double.nan }
 
-            Text("METRYKI MANUALNE: \(physioTimeStringFromDouble(startSec)) - \(physioTimeStringFromDouble(endSec)) (\(Int(durSec))s)")
+            Text("METRYKI MANUALNE: \(physioTimeStringFromDouble(state.startSec)) - \(physioTimeStringFromDouble(state.endSec)) (\(Int(durSec))s)")
                 .font(.headline).padding(.top, 6)
             PhysioMetricRow(cards: [
                 PhysioMetricCard(label: "Śr. Moc", value: String(format: "%.0f W", avgWatts)),
@@ -102,9 +108,9 @@ struct PhysioSmO2TabView: View {
                     PhysioChartSeries(name: "SmO2 (%)", color: .red, points: physioLinePoints(x: fullTime, y: smoothCol)),
                     PhysioChartSeries(name: "Trend SmO2 (Man)", color: .orange, points: physioLinePoints(x: trendX, y: trendY))
                 ],
-                vLines: [startSec, endSec],
+                vLines: [state.startSec, state.endSec],
                 height: 260,
-                onRangeSelect: { a, b in startSec = a; endSec = b }
+                onRangeSelect: { a, b in state.startSec = a; state.endSec = b }
             )
             if let p5 = frame.columns["watts_smooth_5s"] ?? frame.columns["watts"] {
                 PhysioLineChart(
@@ -112,7 +118,7 @@ struct PhysioSmO2TabView: View {
                     xLabel: "Czas [s]",
                     yLabel: "Moc [W]",
                     series: [PhysioChartSeries(name: "Power", color: .blue, points: physioLinePoints(x: fullTime, y: p5))],
-                    vLines: [startSec, endSec],
+                    vLines: [state.startSec, state.endSec],
                     height: 140
                 )
             }
@@ -147,9 +153,9 @@ struct PhysioSmO2TabView: View {
                 PhysioChartSeries(name: "THb (g/dL)", color: .purple, points: physioLinePoints(x: time, y: thbSmooth)),
                 PhysioChartSeries(name: "Trend THb (Man)", color: .orange, points: physioLinePoints(x: trendX, y: trendY))
             ],
-            vLines: [startSec, endSec],
+            vLines: [state.startSec, state.endSec],
             height: 220,
-            onRangeSelect: { a, b in startSec = a; endSec = b }
+            onRangeSelect: { a, b in state.startSec = a; state.endSec = b }
         )
     }
 

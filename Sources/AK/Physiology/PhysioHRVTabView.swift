@@ -2,12 +2,18 @@ import SwiftUI
 import Charts
 import Foundation
 
+
+// MARK: - PhysioHRVTabView view state
+final class PhysioHRVTabViewState: ObservableObject {
+    @Published var dfaResult: PhysioDFAResult? = nil
+    @Published var errorMessage: String? = nil
+}
+
 struct PhysioHRVTabView: View {
+    @StateObject private var state = PhysioHRVTabViewState()
     let ride: Ride
     let settings: Settings
     let frame: PhysioFrame
-    @State private var dfaResult: PhysioDFAResult? = nil
-    @State private var errorMessage: String? = nil
 
     init(ride: Ride, settings: Settings) {
         self.ride = ride
@@ -18,7 +24,7 @@ struct PhysioHRVTabView: View {
 
     var body: some View {
         return PhysioScreen(title: "Analiza Zmienności Rytmu Serca (HRV)") {
-            if let result = dfaResult, !result.time.isEmpty {
+            if let result = state.dfaResult, !result.time.isEmpty {
                 resultContent(frame: frame, result: result)
             } else {
                 startContent(frame: frame)
@@ -33,20 +39,20 @@ struct PhysioHRVTabView: View {
             Button("🚀 Oblicz HRV i DFA Alpha-1") {
                 let outcome = PhysioHRV.calculateDynamicDFAV2(frame)
                 if let res = outcome.result {
-                    dfaResult = res
-                    errorMessage = outcome.error
+                    state.dfaResult = res
+                    state.errorMessage = outcome.error
                 } else {
-                    dfaResult = nil
-                    errorMessage = outcome.error
+                    state.dfaResult = nil
+                    state.errorMessage = outcome.error
                 }
             }
-            if errorMessage != nil {
+            if state.errorMessage != nil {
                 Button("🧹 Wyczyść błędy") {
-                    errorMessage = nil
+                    state.errorMessage = nil
                 }
             }
         }
-        if let err = errorMessage {
+        if let err = state.errorMessage {
             PhysioWarningText(text: "❌ Błąd DFA: \(err)", color: .red)
         }
         let hrvCols = frame.columns.keys.filter { c in
