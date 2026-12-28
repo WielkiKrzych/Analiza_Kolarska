@@ -1,60 +1,139 @@
-//! Swift wrapper nad C ABI biblioteki `ak_core` (Rust).
+//! Swift wrapper nad C ABI biblioteki `ak_core` (Rust) przez dlopen/dlsym.
 //! Zarządza nieprzezroczystymi uchwytami (AkRide, AkSettings) i konwertuje
 //! na natywne typy Swift: `Ride`, `Settings`, `[Double]`, `String`.
 
 import Foundation
 
-// MARK: - Opaque handles (C struktury o zerowym rozmiarze)
+// MARK: - FFI function wrappers (delegują do RustBridge.shared przez dlopen/dlsym)
 
-@_silgen_name("ak_ride_create")
-func ak_ride_create(_ name: UnsafePointer<CChar>, _ name_len: Int32, _ out: UnsafeMutablePointer<UnsafeMutableRawPointer?>) -> Int32
+/// Tworzy nowy Ride o podanej nazwie.
+func ak_ride_create(_ name: UnsafePointer<CChar>, _ name_len: Int32, _ out: UnsafeMutablePointer<UnsafeMutableRawPointer?>) -> Int32 {
+    return RustBridge.shared.ak_ride_create(name, name_len, out)
+}
 
-@_silgen_name("ak_ride_add_column")
-func ak_ride_add_column(_ ride: UnsafeMutableRawPointer, _ key: UnsafePointer<CChar>, _ key_len: Int32, _ values: UnsafePointer<Double>, _ len: Int32) -> Int32
+/// Dodaje kolumnę do Ride (kopiuje dane).
+func ak_ride_add_column(_ ride: UnsafeMutableRawPointer, _ key: UnsafePointer<CChar>, _ key_len: Int32, _ values: UnsafePointer<Double>, _ len: Int32) -> Int32 {
+    return RustBridge.shared.ak_ride_add_column(ride, key, key_len, values, len)
+}
 
-@_silgen_name("ak_ride_get_column")
-func ak_ride_get_column(_ ride: UnsafeMutableRawPointer, _ key: UnsafePointer<CChar>, _ key_len: Int32, _ out: UnsafeMutablePointer<UnsafePointer<Double>?>, _ out_len: UnsafeMutablePointer<Int32>) -> Int32
+/// Pobiera wskaźnik do kolumny (ważny dopóki Ride nie zostanie zwolniony).
+func ak_ride_get_column(_ ride: UnsafeMutableRawPointer, _ key: UnsafePointer<CChar>, _ key_len: Int32, _ out: UnsafeMutablePointer<UnsafePointer<Double>?>, _ out_len: UnsafeMutablePointer<Int32>) -> Int32 {
+    return RustBridge.shared.ak_ride_get_column(ride, key, key_len, out, out_len)
+}
 
-@_silgen_name("ak_ride_row_count")
-func ak_ride_row_count(_ ride: UnsafeMutableRawPointer, _ out: UnsafeMutablePointer<Int32>) -> Int32
+/// Liczba wierszy w Ride.
+func ak_ride_row_count(_ ride: UnsafeMutableRawPointer, _ out: UnsafeMutablePointer<Int32>) -> Int32 {
+    return RustBridge.shared.ak_ride_row_count(ride, out)
+}
 
-@_silgen_name("ak_ride_free")
-func ak_ride_free(_ ride: UnsafeMutableRawPointer)
+/// Zwolnienie Ride.
+func ak_ride_free(_ ride: UnsafeMutableRawPointer) {
+    RustBridge.shared.ak_ride_free(ride)
+}
 
-@_silgen_name("ak_ride_name")
-func ak_ride_name(_ ride: UnsafeMutableRawPointer, _ out: UnsafeMutablePointer<UnsafePointer<CChar>?>, _ out_len: UnsafeMutablePointer<Int32>) -> Int32
+/// Nazwa Ride (bajty UTF-8 bez NUL, długość przez out_len).
+func ak_ride_name(_ ride: UnsafeMutableRawPointer, _ out: UnsafeMutablePointer<UnsafePointer<CChar>?>, _ out_len: UnsafeMutablePointer<Int32>) -> Int32 {
+    return RustBridge.shared.ak_ride_name(ride, out, out_len)
+}
 
-@_silgen_name("ak_settings_create_default")
-func ak_settings_create_default(_ out: UnsafeMutablePointer<UnsafeMutableRawPointer?>) -> Int32
+/// Liczba kolumn w Ride.
+func ak_ride_column_count(_ ride: UnsafeMutableRawPointer, _ out: UnsafeMutablePointer<Int32>) -> Int32 {
+    return RustBridge.shared.ak_ride_column_count(ride, out)
+}
 
-@_silgen_name("ak_settings_set")
-func ak_settings_set(_ settings: UnsafeMutableRawPointer, _ key: UnsafePointer<CChar>, _ key_len: Int32, _ value: Double) -> Int32
+/// Pobiera kolumnę po indeksie (klucz jako C string + wartości f64).
+func ak_ride_column_at(
+    _ ride: UnsafeMutableRawPointer,
+    _ index: Int32,
+    _ out_key: UnsafeMutablePointer<UnsafePointer<CChar>?>,
+    _ out_key_len: UnsafeMutablePointer<Int32>,
+    _ out_values: UnsafeMutablePointer<UnsafePointer<Double>?>,
+    _ out_values_len: UnsafeMutablePointer<Int32>
+) -> Int32 {
+    return RustBridge.shared.ak_ride_column_at(ride, index, out_key, out_key_len, out_values, out_values_len)
+}
 
-@_silgen_name("ak_settings_get")
-func ak_settings_get(_ settings: UnsafeMutableRawPointer, _ key: UnsafePointer<CChar>, _ key_len: Int32, _ out: UnsafeMutablePointer<Double>) -> Int32
+/// Tworzy Settings z wartościami domyślnymi.
+func ak_settings_create_default(_ out: UnsafeMutablePointer<UnsafeMutableRawPointer?>) -> Int32 {
+    return RustBridge.shared.ak_settings_create_default(out)
+}
 
-@_silgen_name("ak_settings_free")
-func ak_settings_free(_ settings: UnsafeMutableRawPointer)
+/// Ustawia wartość w Settings.extra (lub główne pole jeśli klucz pasuje).
+func ak_settings_set(_ settings: UnsafeMutableRawPointer, _ key: UnsafePointer<CChar>, _ key_len: Int32, _ value: Double) -> Int32 {
+    return RustBridge.shared.ak_settings_set(settings, key, key_len, value)
+}
 
-@_silgen_name("ak_preprocess")
-func ak_preprocess(_ input: UnsafeMutableRawPointer, _ out: UnsafeMutablePointer<UnsafeMutableRawPointer?>) -> Int32
+/// Pobiera wartość z Settings.
+func ak_settings_get(_ settings: UnsafeMutableRawPointer, _ key: UnsafePointer<CChar>, _ key_len: Int32, _ out: UnsafeMutablePointer<Double>) -> Int32 {
+    return RustBridge.shared.ak_settings_get(settings, key, key_len, out)
+}
 
-@_silgen_name("ak_import_csv")
-func ak_import_csv(_ path: UnsafePointer<CChar>, _ path_len: Int32, _ out: UnsafeMutablePointer<UnsafeMutableRawPointer?>) -> Int32
+/// Zwolnienie Settings.
+func ak_settings_free(_ settings: UnsafeMutableRawPointer) {
+    RustBridge.shared.ak_settings_free(settings)
+}
 
-@_silgen_name("ak_stats_mean")
-func ak_stats_mean(_ values: UnsafePointer<Double>, _ len: Int32, _ out: UnsafeMutablePointer<Double>) -> Int32
+/// Preprocessuje Ride (tworzy nowy Ride z przetworzonymi danymi).
+func ak_preprocess(_ input: UnsafeMutableRawPointer, _ out: UnsafeMutablePointer<UnsafeMutableRawPointer?>) -> Int32 {
+    return RustBridge.shared.ak_preprocess(input, out)
+}
 
-@_silgen_name("ak_stats_quantile")
-func ak_stats_quantile(_ values: UnsafePointer<Double>, _ len: Int32, _ q: Double, _ out: UnsafeMutablePointer<Double>) -> Int32
+/// Importuje plik CSV/TXT do nowego Ride.
+func ak_import_csv(_ path: UnsafePointer<CChar>, _ path_len: Int32, _ out: UnsafeMutablePointer<UnsafeMutableRawPointer?>) -> Int32 {
+    return RustBridge.shared.ak_import_csv(path, path_len, out)
+}
 
-@_silgen_name("ak_stats_correlation")
-func ak_stats_correlation(_ x: UnsafePointer<Double>, _ x_len: Int32, _ y: UnsafePointer<Double>, _ y_len: Int32, _ out: UnsafeMutablePointer<Double>) -> Int32
+/// Stats: średnia (NaN-aware).
+func ak_stats_mean(_ values: UnsafePointer<Double>, _ len: Int32, _ out: UnsafeMutablePointer<Double>) -> Int32 {
+    return RustBridge.shared.ak_stats_mean(values, len, out)
+}
 
-@_silgen_name("ak_perf_tte")
-func ak_perf_tte(_ power: Double, _ cp: Double, _ w_prime: Double, _ out: UnsafeMutablePointer<Double>) -> Int32
+/// Stats: kwantyl.
+func ak_stats_quantile(_ values: UnsafePointer<Double>, _ len: Int32, _ q: Double, _ out: UnsafeMutablePointer<Double>) -> Int32 {
+    return RustBridge.shared.ak_stats_quantile(values, len, q, out)
+}
 
-@_silgen_name("ak_perf_linear_regression")
+/// Stats: korelacja Pearson.
+func ak_stats_correlation(_ x: UnsafePointer<Double>, _ x_len: Int32, _ y: UnsafePointer<Double>, _ y_len: Int32, _ out: UnsafeMutablePointer<Double>) -> Int32 {
+    return RustBridge.shared.ak_stats_correlation(x, x_len, y, y_len, out)
+}
+
+/// Stats: NaN min.
+func ak_stats_nan_min(_ values: UnsafePointer<Double>, _ len: Int32, _ out: UnsafeMutablePointer<Double>) -> Int32 {
+    return RustBridge.shared.ak_stats_nan_min(values, len, out)
+}
+
+/// Stats: NaN max.
+func ak_stats_nan_max(_ values: UnsafePointer<Double>, _ len: Int32, _ out: UnsafeMutablePointer<Double>) -> Int32 {
+    return RustBridge.shared.ak_stats_nan_max(values, len, out)
+}
+
+/// Stats: NaN sum.
+func ak_stats_nan_sum(_ values: UnsafePointer<Double>, _ len: Int32, _ out: UnsafeMutablePointer<Double>) -> Int32 {
+    return RustBridge.shared.ak_stats_nan_sum(values, len, out)
+}
+
+/// Stats: NaN variance.
+func ak_stats_nan_variance(_ values: UnsafePointer<Double>, _ len: Int32, _ ddof: Int32, _ out: UnsafeMutablePointer<Double>) -> Int32 {
+    return RustBridge.shared.ak_stats_nan_variance(values, len, ddof, out)
+}
+
+/// Stats: NaN std.
+func ak_stats_nan_std(_ values: UnsafePointer<Double>, _ len: Int32, _ ddof: Int32, _ out: UnsafeMutablePointer<Double>) -> Int32 {
+    return RustBridge.shared.ak_stats_nan_std(values, len, ddof, out)
+}
+
+/// Stats: Python-style round.
+func ak_stats_py_round(_ value: Double, _ digits: Int32, _ out: UnsafeMutablePointer<Double>) -> Int32 {
+    return RustBridge.shared.ak_stats_py_round(value, digits, out)
+}
+
+/// Performance: Time To Exhaustion.
+func ak_perf_tte(_ power: Double, _ cp: Double, _ w_prime: Double, _ out: UnsafeMutablePointer<Double>) -> Int32 {
+    return RustBridge.shared.ak_perf_tte(power, cp, w_prime, out)
+}
+
+/// Performance: linear regression.
 func ak_perf_linear_regression(
     _ x: UnsafePointer<Double>, _ x_len: Int32,
     _ y: UnsafePointer<Double>, _ y_len: Int32,
@@ -63,9 +142,24 @@ func ak_perf_linear_regression(
     _ out_r: UnsafeMutablePointer<Double>,
     _ out_p: UnsafeMutablePointer<Double>,
     _ out_stderr: UnsafeMutablePointer<Double>
-) -> Int32
+) -> Int32 {
+    return RustBridge.shared.ak_perf_linear_regression(
+        x, x_len, y, y_len,
+        out_slope, out_intercept, out_r, out_p, out_stderr
+    )
+}
 
-@_silgen_name("ak_physio_butter2_lowpass")
+/// Performance: interpolacja.
+func ak_perf_interp(
+    _ x: UnsafePointer<Double>, _ x_len: Int32,
+    _ xp: UnsafePointer<Double>, _ xp_len: Int32,
+    _ fp: UnsafePointer<Double>, _ fp_len: Int32,
+    _ out: UnsafeMutablePointer<Double>
+) -> Int32 {
+    return RustBridge.shared.ak_perf_interp(x, x_len, xp, xp_len, fp, fp_len, out)
+}
+
+/// Physiology: Butterworth 2nd order lowpass coefficients.
 func ak_physio_butter2_lowpass(
     _ wn: Double,
     _ out_b0: UnsafeMutablePointer<Double>,
@@ -73,9 +167,11 @@ func ak_physio_butter2_lowpass(
     _ out_b2: UnsafeMutablePointer<Double>,
     _ out_a1: UnsafeMutablePointer<Double>,
     _ out_a2: UnsafeMutablePointer<Double>
-) -> Int32
+) -> Int32 {
+    return RustBridge.shared.ak_physio_butter2_lowpass(wn, out_b0, out_b1, out_b2, out_a1, out_a2)
+}
 
-@_silgen_name("ak_physio_filtfilt")
+/// Physiology: filtfilt (zero-phase filter).
 func ak_physio_filtfilt(
     _ b: UnsafePointer<Double>, _ b_len: Int32,
     _ a: UnsafePointer<Double>, _ a_len: Int32,
@@ -83,24 +179,30 @@ func ak_physio_filtfilt(
     _ padlen: Int32,
     _ out: UnsafeMutablePointer<Double>,
     _ out_len: UnsafeMutablePointer<Int32>
-) -> Int32
+) -> Int32 {
+    return RustBridge.shared.ak_physio_filtfilt(b, b_len, a, a_len, x, x_len, padlen, out, out_len)
+}
 
-@_silgen_name("ak_physio_savgol_filter")
+/// Physiology: Savitzky-Golay filter.
 func ak_physio_savgol_filter(
     _ y: UnsafePointer<Double>, _ y_len: Int32,
     _ window_length: Int32, _ polyorder: Int32,
     _ out: UnsafeMutablePointer<Double>
-) -> Int32
+) -> Int32 {
+    return RustBridge.shared.ak_physio_savgol_filter(y, y_len, window_length, polyorder, out)
+}
 
-@_silgen_name("ak_physio_find_peaks")
+/// Physiology: find peaks.
 func ak_physio_find_peaks(
     _ x: UnsafePointer<Double>, _ x_len: Int32,
     _ distance: Int32,
     _ out: UnsafeMutablePointer<Int>,
     _ out_len: UnsafeMutablePointer<Int32>
-) -> Int32
+) -> Int32 {
+    return RustBridge.shared.ak_physio_find_peaks(x, x_len, distance, out, out_len)
+}
 
-@_silgen_name("ak_physio_linregress")
+/// Physiology: linear regression.
 func ak_physio_linregress(
     _ x: UnsafePointer<Double>, _ x_len: Int32,
     _ y: UnsafePointer<Double>, _ y_len: Int32,
@@ -109,13 +211,257 @@ func ak_physio_linregress(
     _ out_r: UnsafeMutablePointer<Double>,
     _ out_p: UnsafeMutablePointer<Double>,
     _ out_stderr: UnsafeMutablePointer<Double>
-) -> Int32
+) -> Int32 {
+    return RustBridge.shared.ak_physio_linregress(
+        x, x_len, y, y_len,
+        out_slope, out_intercept, out_r, out_p, out_stderr
+    )
+}
 
-@_silgen_name("ak_last_error")
-func ak_last_error() -> UnsafePointer<CChar>?
+/// Physiology: curve fit exponential.
+func ak_physio_curve_fit_exp(
+    _ x: UnsafePointer<Double>, _ x_len: Int32,
+    _ y: UnsafePointer<Double>, _ y_len: Int32,
+    _ out_a: UnsafeMutablePointer<Double>,
+    _ out_b: UnsafeMutablePointer<Double>,
+    _ out_c: UnsafeMutablePointer<Double>
+) -> Int32 {
+    return RustBridge.shared.ak_physio_curve_fit_exp(x, x_len, y, y_len, out_a, out_b, out_c)
+}
 
-@_silgen_name("ak_clear_error")
-func ak_clear_error()
+/// Physiology: curve fit mono exponential.
+func ak_physio_curve_fit_mono_exponential(
+    _ t: UnsafePointer<Double>, _ t_len: Int32,
+    _ y_delta: UnsafePointer<Double>, _ y_len: Int32,
+    _ amplitude_guess: Double,
+    _ out_a: UnsafeMutablePointer<Double>,
+    _ out_tau: UnsafeMutablePointer<Double>,
+    _ out_td: UnsafeMutablePointer<Double>
+) -> Int32 {
+    return RustBridge.shared.ak_physio_curve_fit_mono_exponential(t, t_len, y_delta, y_len, amplitude_guess, out_a, out_tau, out_td)
+}
+
+/// Physiology: find peaks with prominence.
+func ak_physio_find_peaks_prominence(
+    _ x: UnsafePointer<Double>, _ x_len: Int32,
+    _ distance: Int32, _ prominence: Double,
+    _ out: UnsafeMutablePointer<Int>,
+    _ out_len: UnsafeMutablePointer<Int32>
+) -> Int32 {
+    return RustBridge.shared.ak_physio_find_peaks_prominence(x, x_len, distance, prominence, out, out_len)
+}
+
+/// Physiology: uniform 1D filter.
+func ak_physio_uniform_filter_1d(
+    _ input: UnsafePointer<Double>, _ len: Int32, _ size: Int32,
+    _ out: UnsafeMutablePointer<Double>
+) -> Int32 {
+    return RustBridge.shared.ak_physio_uniform_filter_1d(input, len, size, out)
+}
+
+/// Physiology: fast gradient (SmO2 vs power).
+func ak_physio_fast_gradient(
+    _ smo2: UnsafePointer<Double>, _ power: UnsafePointer<Double>, _ len: Int32,
+    _ out: UnsafeMutablePointer<Double>
+) -> Int32 {
+    return RustBridge.shared.ak_physio_fast_gradient(smo2, power, len, out)
+}
+
+/// Physiology: fast curvature (SmO2 vs power).
+func ak_physio_fast_curvature(
+    _ smo2: UnsafePointer<Double>, _ power: UnsafePointer<Double>, _ len: Int32,
+    _ out: UnsafeMutablePointer<Double>
+) -> Int32 {
+    return RustBridge.shared.ak_physio_fast_curvature(smo2, power, len, out)
+}
+
+/// Physiology: gradient.
+func ak_physio_gradient(
+    _ y: UnsafePointer<Double>, _ y_len: Int32,
+    _ x: UnsafePointer<Double>, _ x_len: Int32,
+    _ out: UnsafeMutablePointer<Double>
+) -> Int32 {
+    return RustBridge.shared.ak_physio_gradient(y, y_len, x, x_len, out)
+}
+
+/// Physiology: unit gradient.
+func ak_physio_gradient_unit(
+    _ y: UnsafePointer<Double>, _ y_len: Int32,
+    _ out: UnsafeMutablePointer<Double>
+) -> Int32 {
+    return RustBridge.shared.ak_physio_gradient_unit(y, y_len, out)
+}
+
+/// Physiology: fill NaN from backup array.
+func ak_physio_fill_nan(
+    _ a: UnsafePointer<Double>, _ a_len: Int32,
+    _ b: UnsafePointer<Double>, _ b_len: Int32,
+    _ out: UnsafeMutablePointer<Double>
+) -> Int32 {
+    return RustBridge.shared.ak_physio_fill_nan(a, a_len, b, b_len, out)
+}
+
+/// Physiology: forward fill.
+func ak_physio_ffill(
+    _ values: UnsafePointer<Double>, _ len: Int32,
+    _ out: UnsafeMutablePointer<Double>
+) -> Int32 {
+    return RustBridge.shared.ak_physio_ffill(values, len, out)
+}
+
+/// Physiology: backward fill.
+func ak_physio_bfill(
+    _ values: UnsafePointer<Double>, _ len: Int32,
+    _ out: UnsafeMutablePointer<Double>
+) -> Int32 {
+    return RustBridge.shared.ak_physio_bfill(values, len, out)
+}
+
+/// Physiology: Pearson correlation.
+func ak_physio_pearson(
+    _ x: UnsafePointer<Double>, _ x_len: Int32,
+    _ y: UnsafePointer<Double>, _ y_len: Int32,
+    _ out: UnsafeMutablePointer<Double>
+) -> Int32 {
+    return RustBridge.shared.ak_physio_pearson(x, x_len, y, y_len, out)
+}
+
+/// Physiology: polynomial fit degree 1.
+func ak_physio_polyfit1(
+    _ x: UnsafePointer<Double>, _ x_len: Int32,
+    _ y: UnsafePointer<Double>, _ y_len: Int32,
+    _ out_slope: UnsafeMutablePointer<Double>,
+    _ out_intercept: UnsafeMutablePointer<Double>
+) -> Int32 {
+    return RustBridge.shared.ak_physio_polyfit1(x, x_len, y, y_len, out_slope, out_intercept)
+}
+
+/// Physiology: two-sided t-test p-value.
+func ak_physio_two_sided_t_pvalue(_ t: Double, _ df: Double, _ out: UnsafeMutablePointer<Double>) -> Int32 {
+    return RustBridge.shared.ak_physio_two_sided_t_pvalue(t, df, out)
+}
+
+/// Physiology: t CDF.
+func ak_physio_t_cdf(_ t: Double, _ df: Double, _ out: UnsafeMutablePointer<Double>) -> Int32 {
+    return RustBridge.shared.ak_physio_t_cdf(t, df, out)
+}
+
+/// Physiology: t quantile.
+func ak_physio_t_quantile(_ p: Double, _ df: Double, _ out: UnsafeMutablePointer<Double>) -> Int32 {
+    return RustBridge.shared.ak_physio_t_quantile(p, df, out)
+}
+
+/// Physiology: NaN-aware mean.
+func ak_physio_np_mean(_ values: UnsafePointer<Double>, _ len: Int32, _ out: UnsafeMutablePointer<Double>) -> Int32 {
+    return RustBridge.shared.ak_physio_np_mean(values, len, out)
+}
+
+/// Physiology: clamp.
+func ak_physio_clamp(_ x: Double, _ lo: Double, _ hi: Double, _ out: UnsafeMutablePointer<Double>) -> Int32 {
+    return RustBridge.shared.ak_physio_clamp(x, lo, hi, out)
+}
+
+/// Physiology: sum.
+func ak_physio_sum(_ values: UnsafePointer<Double>, _ len: Int32, _ out: UnsafeMutablePointer<Double>) -> Int32 {
+    return RustBridge.shared.ak_physio_sum(values, len, out)
+}
+
+/// Physiology: arg max.
+func ak_physio_arg_max(_ values: UnsafePointer<Double>, _ len: Int32, _ out: UnsafeMutablePointer<Int>) -> Int32 {
+    return RustBridge.shared.ak_physio_arg_max(values, len, out)
+}
+
+/// Physiology: arg min.
+func ak_physio_arg_min(_ values: UnsafePointer<Double>, _ len: Int32, _ out: UnsafeMutablePointer<Int>) -> Int32 {
+    return RustBridge.shared.ak_physio_arg_min(values, len, out)
+}
+
+/// Physiology: cumulative sum.
+func ak_physio_cumsum(_ values: UnsafePointer<Double>, _ len: Int32, _ out: UnsafeMutablePointer<Double>) -> Int32 {
+    return RustBridge.shared.ak_physio_cumsum(values, len, out)
+}
+
+/// Physiology: difference.
+func ak_physio_diff(_ values: UnsafePointer<Double>, _ len: Int32, _ out: UnsafeMutablePointer<Double>) -> Int32 {
+    return RustBridge.shared.ak_physio_diff(values, len, out)
+}
+
+/// Physiology: rolling median.
+func ak_physio_rolling_median(
+    _ values: UnsafePointer<Double>, _ len: Int32,
+    _ window: Int32, _ min_periods: Int32, _ center: Int32,
+    _ out: UnsafeMutablePointer<Double>
+) -> Int32 {
+    return RustBridge.shared.ak_physio_rolling_median(values, len, window, min_periods, center, out)
+}
+
+/// Physiology: rolling std (sample).
+func ak_physio_rolling_std_sample(
+    _ values: UnsafePointer<Double>, _ len: Int32,
+    _ window: Int32, _ min_periods: Int32,
+    _ out: UnsafeMutablePointer<Double>
+) -> Int32 {
+    return RustBridge.shared.ak_physio_rolling_std_sample(values, len, window, min_periods, out)
+}
+
+/// Series: rolling mean.
+func ak_series_rolling_mean(
+    _ values: UnsafePointer<Double>, _ len: Int32, _ window: Int32, _ min_periods: Int32, _ center: Int32, _ out: UnsafeMutablePointer<Double>
+) -> Int32 {
+    return RustBridge.shared.ak_series_rolling_mean(values, len, window, min_periods, center, out)
+}
+
+/// Series: centered rolling mean.
+func ak_series_centered_rolling_mean(
+    _ values: UnsafePointer<Double>, _ len: Int32, _ window: Int32, _ out: UnsafeMutablePointer<Double>
+) -> Int32 {
+    return RustBridge.shared.ak_series_centered_rolling_mean(values, len, window, out)
+}
+
+/// Series: interpolate forward (limited).
+func ak_series_interpolate_forward_limited(
+    _ values: UnsafePointer<Double>, _ len: Int32, _ limit: Int32, _ out: UnsafeMutablePointer<Double>
+) -> Int32 {
+    return RustBridge.shared.ak_series_interpolate_forward_limited(values, len, limit, out)
+}
+
+/// Series: ffill all.
+func ak_series_ffill_all(
+    _ values: UnsafePointer<Double>, _ len: Int32, _ out: UnsafeMutablePointer<Double>
+) -> Int32 {
+    return RustBridge.shared.ak_series_ffill_all(values, len, out)
+}
+
+/// Series: bfill all.
+func ak_series_bfill_all(
+    _ values: UnsafePointer<Double>, _ len: Int32, _ out: UnsafeMutablePointer<Double>
+) -> Int32 {
+    return RustBridge.shared.ak_series_bfill_all(values, len, out)
+}
+
+/// Series: ffill limited.
+func ak_series_ffill_limited(
+    _ values: UnsafePointer<Double>, _ len: Int32, _ limit: Int32, _ out: UnsafeMutablePointer<Double>
+) -> Int32 {
+    return RustBridge.shared.ak_series_ffill_limited(values, len, limit, out)
+}
+
+/// Series: bfill limited.
+func ak_series_bfill_limited(
+    _ values: UnsafePointer<Double>, _ len: Int32, _ limit: Int32, _ out: UnsafeMutablePointer<Double>
+) -> Int32 {
+    return RustBridge.shared.ak_series_bfill_limited(values, len, limit, out)
+}
+
+/// Ostatni błąd z biblioteki Rust.
+func ak_last_error() -> UnsafePointer<CChar>? {
+    return RustBridge.shared.ak_last_error()
+}
+
+/// Wyczyść ostatni błąd z biblioteki Rust.
+func ak_clear_error() {
+    RustBridge.shared.ak_clear_error()
+}
 
 // MARK: - Status
 
@@ -474,118 +820,6 @@ public func akPhysioLinRegress(_ x: [Double], _ y: [Double]) -> (slope: Double, 
     return (slope, intercept, r, p, stderr)
 }
 
-// MARK: - Physiology FFI (curve fitting, peaks, filters)
-
-@_silgen_name("ak_physio_curve_fit_exp")
-func ak_physio_curve_fit_exp(
-    _ x: UnsafePointer<Double>, _ x_len: Int32,
-    _ y: UnsafePointer<Double>, _ y_len: Int32,
-    _ out_a: UnsafeMutablePointer<Double>,
-    _ out_b: UnsafeMutablePointer<Double>,
-    _ out_c: UnsafeMutablePointer<Double>
-) -> Int32
-
-@_silgen_name("ak_physio_curve_fit_mono_exponential")
-func ak_physio_curve_fit_mono_exponential(
-    _ t: UnsafePointer<Double>, _ t_len: Int32,
-    _ y_delta: UnsafePointer<Double>, _ y_len: Int32,
-    _ amplitude_guess: Double,
-    _ out_a: UnsafeMutablePointer<Double>,
-    _ out_tau: UnsafeMutablePointer<Double>,
-    _ out_td: UnsafeMutablePointer<Double>
-) -> Int32
-
-@_silgen_name("ak_physio_find_peaks_prominence")
-func ak_physio_find_peaks_prominence(
-    _ x: UnsafePointer<Double>, _ x_len: Int32,
-    _ distance: Int32, _ prominence: Double,
-    _ out: UnsafeMutablePointer<Int>,
-    _ out_len: UnsafeMutablePointer<Int32>
-) -> Int32
-
-@_silgen_name("ak_physio_uniform_filter_1d")
-func ak_physio_uniform_filter_1d(
-    _ input: UnsafePointer<Double>, _ len: Int32, _ size: Int32,
-    _ out: UnsafeMutablePointer<Double>
-) -> Int32
-
-@_silgen_name("ak_physio_fast_gradient")
-func ak_physio_fast_gradient(
-    _ smo2: UnsafePointer<Double>, _ power: UnsafePointer<Double>, _ len: Int32,
-    _ out: UnsafeMutablePointer<Double>
-) -> Int32
-
-@_silgen_name("ak_physio_fast_curvature")
-func ak_physio_fast_curvature(
-    _ smo2: UnsafePointer<Double>, _ power: UnsafePointer<Double>, _ len: Int32,
-    _ out: UnsafeMutablePointer<Double>
-) -> Int32
-
-@_silgen_name("ak_physio_gradient")
-func ak_physio_gradient(
-    _ y: UnsafePointer<Double>, _ y_len: Int32,
-    _ x: UnsafePointer<Double>, _ x_len: Int32,
-    _ out: UnsafeMutablePointer<Double>
-) -> Int32
-
-@_silgen_name("ak_physio_gradient_unit")
-func ak_physio_gradient_unit(
-    _ y: UnsafePointer<Double>, _ y_len: Int32,
-    _ out: UnsafeMutablePointer<Double>
-) -> Int32
-
-@_silgen_name("ak_physio_fill_nan")
-func ak_physio_fill_nan(
-    _ a: UnsafePointer<Double>, _ a_len: Int32,
-    _ b: UnsafePointer<Double>, _ b_len: Int32,
-    _ out: UnsafeMutablePointer<Double>
-) -> Int32
-
-@_silgen_name("ak_physio_ffill")
-func ak_physio_ffill(
-    _ values: UnsafePointer<Double>, _ len: Int32,
-    _ out: UnsafeMutablePointer<Double>
-) -> Int32
-
-@_silgen_name("ak_physio_bfill")
-func ak_physio_bfill(
-    _ values: UnsafePointer<Double>, _ len: Int32,
-    _ out: UnsafeMutablePointer<Double>
-) -> Int32
-
-@_silgen_name("ak_physio_pearson")
-func ak_physio_pearson(
-    _ x: UnsafePointer<Double>, _ x_len: Int32,
-    _ y: UnsafePointer<Double>, _ y_len: Int32,
-    _ out: UnsafeMutablePointer<Double>
-) -> Int32
-
-@_silgen_name("ak_physio_polyfit1")
-func ak_physio_polyfit1(
-    _ x: UnsafePointer<Double>, _ x_len: Int32,
-    _ y: UnsafePointer<Double>, _ y_len: Int32,
-    _ out_slope: UnsafeMutablePointer<Double>,
-    _ out_intercept: UnsafeMutablePointer<Double>
-) -> Int32
-
-@_silgen_name("ak_physio_two_sided_t_pvalue")
-func ak_physio_two_sided_t_pvalue(
-    _ t: Double, _ df: Double,
-    _ out: UnsafeMutablePointer<Double>
-) -> Int32
-
-@_silgen_name("ak_physio_t_cdf")
-func ak_physio_t_cdf(
-    _ t: Double, _ df: Double,
-    _ out: UnsafeMutablePointer<Double>
-) -> Int32
-
-@_silgen_name("ak_physio_t_quantile")
-func ak_physio_t_quantile(
-    _ p: Double, _ df: Double,
-    _ out: UnsafeMutablePointer<Double>
-) -> Int32
-
 // MARK: - Physiology Swift helpers
 
 public func akPhysioCurveFitExp(_ x: [Double], _ y: [Double]) -> (a: Double, b: Double, c: Double)? {
@@ -763,41 +997,6 @@ public func akPhysioTQuantile(_ p: Double, _ df: Double) -> Double {
     return result
 }
 
-@_silgen_name("ak_physio_np_mean")
-func ak_physio_np_mean(_ values: UnsafePointer<Double>, _ len: Int32, _ out: UnsafeMutablePointer<Double>) -> Int32
-
-@_silgen_name("ak_physio_clamp")
-func ak_physio_clamp(_ x: Double, _ lo: Double, _ hi: Double, _ out: UnsafeMutablePointer<Double>) -> Int32
-
-@_silgen_name("ak_physio_sum")
-func ak_physio_sum(_ values: UnsafePointer<Double>, _ len: Int32, _ out: UnsafeMutablePointer<Double>) -> Int32
-
-@_silgen_name("ak_physio_arg_max")
-func ak_physio_arg_max(_ values: UnsafePointer<Double>, _ len: Int32, _ out: UnsafeMutablePointer<Int>) -> Int32
-
-@_silgen_name("ak_physio_arg_min")
-func ak_physio_arg_min(_ values: UnsafePointer<Double>, _ len: Int32, _ out: UnsafeMutablePointer<Int>) -> Int32
-
-@_silgen_name("ak_physio_cumsum")
-func ak_physio_cumsum(_ values: UnsafePointer<Double>, _ len: Int32, _ out: UnsafeMutablePointer<Double>) -> Int32
-
-@_silgen_name("ak_physio_diff")
-func ak_physio_diff(_ values: UnsafePointer<Double>, _ len: Int32, _ out: UnsafeMutablePointer<Double>) -> Int32
-
-@_silgen_name("ak_physio_rolling_median")
-func ak_physio_rolling_median(
-    _ values: UnsafePointer<Double>, _ len: Int32,
-    _ window: Int32, _ min_periods: Int32, _ center: Int32,
-    _ out: UnsafeMutablePointer<Double>
-) -> Int32
-
-@_silgen_name("ak_physio_rolling_std_sample")
-func ak_physio_rolling_std_sample(
-    _ values: UnsafePointer<Double>, _ len: Int32,
-    _ window: Int32, _ min_periods: Int32,
-    _ out: UnsafeMutablePointer<Double>
-) -> Int32
-
 // MARK: - Physiology Swift helpers (additional)
 
 public func akPhysioNpMean(_ values: [Double]) -> Double {
@@ -893,54 +1092,6 @@ public func akPhysioRollingStdSample(_ values: [Double], window: Int, minPeriods
     }
     return out
 }
-
-// MARK: - Series FFI (rolling, interpolate, ffill/bfill)
-
-@_silgen_name("ak_series_rolling_mean")
-func ak_series_rolling_mean(_ values: UnsafePointer<Double>, _ len: Int32, _ window: Int32, _ min_periods: Int32, _ center: Int32, _ out: UnsafeMutablePointer<Double>) -> Int32
-
-@_silgen_name("ak_series_centered_rolling_mean")
-func ak_series_centered_rolling_mean(_ values: UnsafePointer<Double>, _ len: Int32, _ window: Int32, _ out: UnsafeMutablePointer<Double>) -> Int32
-
-@_silgen_name("ak_series_interpolate_forward_limited")
-func ak_series_interpolate_forward_limited(_ values: UnsafePointer<Double>, _ len: Int32, _ limit: Int32, _ out: UnsafeMutablePointer<Double>) -> Int32
-
-@_silgen_name("ak_series_ffill_all")
-func ak_series_ffill_all(_ values: UnsafePointer<Double>, _ len: Int32, _ out: UnsafeMutablePointer<Double>) -> Int32
-
-@_silgen_name("ak_series_bfill_all")
-func ak_series_bfill_all(_ values: UnsafePointer<Double>, _ len: Int32, _ out: UnsafeMutablePointer<Double>) -> Int32
-
-@_silgen_name("ak_series_ffill_limited")
-func ak_series_ffill_limited(_ values: UnsafePointer<Double>, _ len: Int32, _ limit: Int32, _ out: UnsafeMutablePointer<Double>) -> Int32
-
-@_silgen_name("ak_series_bfill_limited")
-func ak_series_bfill_limited(_ values: UnsafePointer<Double>, _ len: Int32, _ limit: Int32, _ out: UnsafeMutablePointer<Double>) -> Int32
-
-// MARK: - Stats FFI (additional)
-
-@_silgen_name("ak_stats_nan_min")
-func ak_stats_nan_min(_ values: UnsafePointer<Double>, _ len: Int32, _ out: UnsafeMutablePointer<Double>) -> Int32
-
-@_silgen_name("ak_stats_nan_max")
-func ak_stats_nan_max(_ values: UnsafePointer<Double>, _ len: Int32, _ out: UnsafeMutablePointer<Double>) -> Int32
-
-@_silgen_name("ak_stats_nan_sum")
-func ak_stats_nan_sum(_ values: UnsafePointer<Double>, _ len: Int32, _ out: UnsafeMutablePointer<Double>) -> Int32
-
-@_silgen_name("ak_stats_nan_variance")
-func ak_stats_nan_variance(_ values: UnsafePointer<Double>, _ len: Int32, _ ddof: Int32, _ out: UnsafeMutablePointer<Double>) -> Int32
-
-@_silgen_name("ak_stats_nan_std")
-func ak_stats_nan_std(_ values: UnsafePointer<Double>, _ len: Int32, _ ddof: Int32, _ out: UnsafeMutablePointer<Double>) -> Int32
-
-@_silgen_name("ak_stats_py_round")
-func ak_stats_py_round(_ value: Double, _ digits: Int32, _ out: UnsafeMutablePointer<Double>) -> Int32
-
-// MARK: - Performance FFI (additional)
-
-@_silgen_name("ak_perf_interp")
-func ak_perf_interp(_ x: UnsafePointer<Double>, _ x_len: Int32, _ xp: UnsafePointer<Double>, _ xp_len: Int32, _ fp: UnsafePointer<Double>, _ fp_len: Int32, _ out: UnsafeMutablePointer<Double>) -> Int32
 
 // MARK: - Series Swift helpers
 
@@ -1089,21 +1240,6 @@ public func akPerfInterp(_ x: [Double], _ xp: [Double], _ fp: [Double]) -> [Doub
     }
     return out
 }
-
-// MARK: - Ride column enumeration FFI
-
-@_silgen_name("ak_ride_column_count")
-func ak_ride_column_count(_ ride: UnsafeMutableRawPointer, _ out: UnsafeMutablePointer<Int32>) -> Int32
-
-@_silgen_name("ak_ride_column_at")
-func ak_ride_column_at(
-    _ ride: UnsafeMutableRawPointer,
-    _ index: Int32,
-    _ out_key: UnsafeMutablePointer<UnsafePointer<CChar>?>,
-    _ out_key_len: UnsafeMutablePointer<Int32>,
-    _ out_values: UnsafeMutablePointer<UnsafePointer<Double>?>,
-    _ out_values_len: UnsafeMutablePointer<Int32>
-) -> Int32
 
 // MARK: - AKRide all-columns helper
 

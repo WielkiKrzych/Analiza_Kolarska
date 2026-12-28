@@ -17,6 +17,10 @@ fi
 echo "==> Budowanie biblioteki Rust (ak_core, release)…"
 (cd rust && cargo build --release)
 
+echo "==> Kopiowanie biblioteki Rust do Resources…"
+mkdir -p Sources/AK/Resources
+cp rust/target/release/libak_core.dylib Sources/AK/Resources/
+
 echo "==> Budowanie pakietu Swift (release)…"
 swift build "${BUILD_ARGS[@]}"
 

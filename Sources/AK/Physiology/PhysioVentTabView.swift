@@ -57,7 +57,7 @@ struct PhysioVentTabView: View {
         }
         veSection(frame: frame)
         brSection(frame: frame)
-        tvSection(frame: frame)
+        tvSection(frame: frame, tvStartBinding: $tvStart, tvEndBinding: $tvEnd)
         advancedSection(frame: frame)
         rawSection(frame: frame)
         theorySection
@@ -173,7 +173,7 @@ struct PhysioVentTabView: View {
     }
 
     @ViewBuilder
-    private func tvSection(frame: PhysioFrame) -> some View {
+    private func tvSection(frame: PhysioFrame, tvStartBinding: Binding<Double>, tvEndBinding: Binding<Double>) -> some View {
         if let rrName = physioBreathRateColumn(frame), let veArr = frame.col("ve"), let rrArr = frame.col(rrName) {
             let time = frame.colOrEmpty("time")
             let tidal = physioTidalArray(ve: veArr, rr: rrArr)
@@ -181,8 +181,8 @@ struct PhysioVentTabView: View {
             PhysioSectionTitle(text: "💨 Objętość Oddechowa (Tidal Volume)")
             PhysioInfoText(text: "💡 ANALIZA VT: Zaznacz obszar na wykresie (kliknij i przeciągnij), aby sprawdzić statystyki i trend. VT = VE / BR.")
             HStack {
-                PhysioRangeInput(label: "Start VT [s]", value: $tvStart)
-                PhysioRangeInput(label: "Koniec VT [s]", value: $tvEnd)
+                PhysioRangeInput(label: "Start VT [s]", value: tvStartBinding)
+                PhysioRangeInput(label: "Koniec VT [s]", value: tvEndBinding)
             }
             let idx = physioIndicesInRange(time: time, limit: tidal.count, start: tvStart, end: tvEnd)
             if !idx.isEmpty && tvEnd > tvStart {
@@ -223,7 +223,7 @@ struct PhysioVentTabView: View {
                     ],
                     vLines: [tvStart, tvEnd],
                     height: 220,
-                    onRangeSelect: { a, b in tvStart = a; tvEnd = b }
+                    onRangeSelect: { a, b in tvStartBinding.wrappedValue = a; tvEndBinding.wrappedValue = b }
                 )
             } else {
                 PhysioWarningText(text: "Brak danych w wybranym zakresie VT.", color: .orange)
