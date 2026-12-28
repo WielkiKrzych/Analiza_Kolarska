@@ -1,10 +1,16 @@
 import Foundation
 import SwiftUI
 
+
+// MARK: - AKPerfPowerTrendsTabView view state
+final class AKPerfPowerTrendsTabViewState: ObservableObject {
+    @Published var selectedDays: Int = 180
+}
+
 struct AKPerfPowerTrendsTabView: View {
+    @StateObject private var state = AKPerfPowerTrendsTabViewState()
     let settings: Settings
     let onLoad: (Ride) -> Void
-    @State private var selectedDays: Int = 180
 
     init(ride: Ride, settings: Settings, onLoad: @escaping (Ride) -> Void) {
         _ = ride
@@ -67,7 +73,7 @@ struct AKPerfPowerTrendsTabView: View {
                 Text("Zakres")
                     .font(.system(size: 12))
                     .foregroundColor(AKPerfTheme.mutedText)
-                Picker("Zakres", selection: $selectedDays) {
+                Picker("Zakres", selection: Binding(get: { state.selectedDays }, set: { state.selectedDays = $0 })) {
                     ForEach([90, 180, 365, 3650], id: \.self) { days in
                         Text(label(for: days)).tag(days)
                     }
@@ -82,7 +88,7 @@ struct AKPerfPowerTrendsTabView: View {
 
     private func loadResult() -> Result<[AKPerfTrendSession], Error> {
         return Result {
-            try AKPerfPowerTrendsStore.loadSessions(days: selectedDays)
+            try AKPerfPowerTrendsStore.loadSessions(days: state.selectedDays)
         }
     }
 

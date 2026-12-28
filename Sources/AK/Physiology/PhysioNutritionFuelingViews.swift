@@ -2,13 +2,19 @@ import SwiftUI
 import Charts
 import Foundation
 
+
+// MARK: - PhysioNutritionTabView view state
+final class PhysioNutritionTabViewState: ObservableObject {
+    @Published var carbIntake: Double = 60
+    @Published var initialGlycogen: Double = 450
+    @Published var efficiencyInput: Double = 22.0
+}
+
 struct PhysioNutritionTabView: View {
+    @StateObject private var state = PhysioNutritionTabViewState()
     let ride: Ride
     let settings: Settings
     let frame: PhysioFrame
-    @State private var carbIntake: Double = 60
-    @State private var initialGlycogen: Double = 450
-    @State private var efficiencyInput: Double = 22.0
 
     init(ride: Ride, settings: Settings) {
         self.ride = ride
@@ -19,9 +25,9 @@ struct PhysioNutritionTabView: View {
     var body: some View {
         return PhysioScreen(title: "⚡ Kalkulator Spalania Glikogenu (The Bonk Prediction)") {
             HStack(spacing: 12) {
-                PhysioNumberInput(label: "Spożycie Węglowodanów [g/h]", value: $carbIntake, width: 90)
-                PhysioNumberInput(label: "Początkowy Zapas Glikogenu [g]", value: $initialGlycogen, width: 90)
-                PhysioNumberInput(label: "Sprawność Mechaniczna [%]", value: $efficiencyInput, width: 90)
+                PhysioNumberInput(label: "Spożycie Węglowodanów [g/h]", value: Binding(get: { state.carbIntake }, set: { state.carbIntake = $0 }), width: 90)
+                PhysioNumberInput(label: "Początkowy Zapas Glikogenu [g]", value: Binding(get: { state.initialGlycogen }, set: { state.initialGlycogen = $0 }), width: 90)
+                PhysioNumberInput(label: "Sprawność Mechaniczna [%]", value: Binding(get: { state.efficiencyInput }, set: { state.efficiencyInput = $0 }), width: 90)
             }
             menuBox
             if frame.rowCount == 0 {
@@ -38,14 +44,14 @@ struct PhysioNutritionTabView: View {
     @ViewBuilder
     private func simulationContent(frame: PhysioFrame) -> some View {
         let cp = settings.cp > 0 ? settings.cp : 280.0
-        let sim = PhysioNutrition.simulateNutrition(frame, cp: cp, carbIntakeGPH: carbIntake, initialGlycogen: initialGlycogen)
+        let sim = PhysioNutrition.simulateNutrition(frame, cp: cp, carbIntakeGPH: state.carbIntake, initialGlycogen: state.initialGlycogen)
         if sim.timeMin.isEmpty {
             PhysioWarningText(text: "Brak danych mocy (Watts) do obliczenia wydatku energetycznego.", color: .orange)
         } else {
             let minBalance = sim.glycogenBalance.min() ?? 0
             let lineColor: Color = minBalance > 0 ? .green : .red
             PhysioLineChart(
-                title: String(format: "Symulacja Baku Paliwa (Start: %.0fg, Intake: %.0fg/h)", initialGlycogen, carbIntake),
+                title: String(format: "Symulacja Baku Paliwa (Start: %.0fg, Intake: %.0fg/h)", state.initialGlycogen, state.carbIntake),
                 xLabel: "Czas [min]",
                 yLabel: "Glikogen [g]",
                 series: [PhysioChartSeries(name: "Zapas Glikogenu", color: lineColor, points: physioLinePoints(x: sim.timeMin, y: sim.glycogenBalance))],
@@ -58,7 +64,7 @@ struct PhysioNutritionTabView: View {
                 xLabel: "Czas [min]",
                 yLabel: "Burn Rate [g/h]",
                 series: [PhysioChartSeries(name: "Spalanie", color: .orange, points: physioLinePoints(x: sim.timeMin, y: sim.burnRateSmooth))],
-                hLines: [PhysioRefLine(value: carbIntake, color: .green), PhysioRefLine(value: 90, color: .yellow)],
+                hLines: [PhysioRefLine(value: state.carbIntake, color: .green), PhysioRefLine(value: 90, color: .yellow)],
                 height: 220
             )
             let totalBurn = sim.cumulativeBurn.last ?? 0
@@ -68,7 +74,7 @@ struct PhysioNutritionTabView: View {
             PhysioMetricRow(cards: [
                 PhysioMetricCard(label: "Spalone Węgle", value: String(format: "%.0f g", totalBurn), detail: "Suma węglowodanów zużytych na wysiłek"),
                 PhysioMetricCard(label: "Spożyte Węgle", value: String(format: "%.0f g", totalIntake), detail: "Suma węglowodanów dostarczonych z jedzenia/napojów"),
-                PhysioMetricCard(label: "Wynik Końcowy", value: String(format: "%.0f g", finalBalance), detail: String(format: "%+.0f g", finalBalance - initialGlycogen)),
+                PhysioMetricCard(label: "Wynik Końcowy", value: String(format: "%.0f g", finalBalance), detail: String(format: "%+.0f g", finalBalance - state.initialGlycogen)),
                 PhysioMetricCard(label: "Śr. Spalanie", value: String(format: "%.0f g/h", avgBurnRate), detail: "Średnie tempo spalania węgli podczas treningu")
             ])
             if finalBalance < 0 {
@@ -81,7 +87,7 @@ struct PhysioNutritionTabView: View {
             } else {
                 PhysioWarningText(text: String(format: "✅ OK: Zakończyłeś trening z zapasem %.0fg glikogenu. Strategia żywieniowa wystarczająca dla tej intensywności.", finalBalance), color: .green)
             }
-            PhysioInfoText(text: String(format: "Model fizyczny XERT/INSCYD: praca mechaniczna (kJ) → energia całkowita (kcal) × udział węglowodanów (%FTP) / 4 kcal/g. Wprowadzona sprawność mechaniczna (%.1f%%) jest tylko informacyjna – w tym modelu konwersja kJ≈kcal już ją uwzględnia.", efficiencyInput))
+            PhysioInfoText(text: String(format: "Model fizyczny XERT/INSCYD: praca mechaniczna (kJ) → energia całkowita (kcal) × udział węglowodanów (%FTP) / 4 kcal/g. Wprowadzona sprawność mechaniczna (%.1f%%) jest tylko informacyjna – w tym modelu konwersja kJ≈kcal już ją uwzględnia.", state.efficiencyInput))
         }
     }
 
@@ -117,6 +123,16 @@ struct PhysioNutritionTabView: View {
     }
 }
 
+
+// MARK: - PhysioFuelingTabView view state
+final class PhysioFuelingTabViewState: ObservableObject {
+    @Published var heat: Bool = false
+    @Published var altitude: Bool = false
+    @Published var durationHours: Double = 3.0
+    @Published var targetPctPercent: Double = 70.0
+    @Published var weight: Double = 75.0
+}
+
 struct PhysioFuelingTabView: View {
     // Local widget defaults from modules/ui/fueling_ui.py.
     static let defaultDurationHours = 3.0
@@ -125,32 +141,28 @@ struct PhysioFuelingTabView: View {
 
     let ride: Ride
     let settings: Settings
-    @State private var durationHours: Double
-    @State private var targetPctPercent: Double
-    @State private var weight: Double
-    @State private var heat: Bool = false
-    @State private var altitude: Bool = false
+    @StateObject private var state = PhysioFuelingTabViewState()
 
     init(ride: Ride, settings: Settings) {
         self.ride = ride
         self.settings = settings
-        _durationHours = State(initialValue: Self.defaultDurationHours)
-        _targetPctPercent = State(initialValue: Self.defaultIntensityPct)
-        _weight = State(initialValue: Self.defaultWeightKg)
+        state.durationHours = Self.defaultDurationHours
+        state.targetPctPercent = Self.defaultIntensityPct
+        state.weight = Self.defaultWeightKg
     }
 
     var body: some View {
         PhysioScreen(title: "🍕 Plan Odżywiania — Fueling Engine") {
             HStack(spacing: 12) {
-                PhysioNumberInput(label: "Czas trwania [h]", value: $durationHours, width: 90)
-                PhysioNumberInput(label: "Intensywność [%FTP]", value: $targetPctPercent, width: 90)
-                PhysioNumberInput(label: "Waga [kg]", value: $weight, width: 90)
+                PhysioNumberInput(label: "Czas trwania [h]", value: Binding(get: { state.durationHours }, set: { state.durationHours = $0 }), width: 90)
+                PhysioNumberInput(label: "Intensywność [%FTP]", value: Binding(get: { state.targetPctPercent }, set: { state.targetPctPercent = $0 }), width: 90)
+                PhysioNumberInput(label: "Waga [kg]", value: Binding(get: { state.weight }, set: { state.weight = $0 }), width: 90)
             }
             HStack(spacing: 16) {
-                Toggle("Warunki upalne (>30°C)", isOn: $heat)
-                Toggle("Wysokość (>1500m)", isOn: $altitude)
+                Toggle("Warunki upalne (>30°C)", isOn: $state.heat)
+                Toggle("Wysokość (>1500m)", isOn: $state.altitude)
                 Button("↩️ Wstaw wagę z ustawień") {
-                    weight = settings.weight > 0 ? settings.weight : Self.defaultWeightKg
+                    state.weight = settings.weight > 0 ? settings.weight : Self.defaultWeightKg
                 }
             }
             fuelingContent
@@ -161,13 +173,13 @@ struct PhysioFuelingTabView: View {
     @ViewBuilder
     private var fuelingContent: some View {
         let cp = settings.cp > 0 ? settings.cp : 280.0
-        let targetPct = targetPctPercent / 100.0
+        let targetPct = state.targetPctPercent / 100.0
         let targetPower = cp * targetPct
         let plan = PhysioFueling.calculateFuelingPlan(
-            durationHours: durationHours, targetPowerW: targetPower,
-            weightKg: weight, intensityPctFTP: targetPct, heat: heat, altitude: altitude
+            durationHours: state.durationHours, targetPowerW: targetPower,
+            weightKg: state.weight, intensityPctFTP: targetPct, heat: state.heat, altitude: state.altitude
         )
-        let burn = PhysioFueling.estimateCarbBurnRate(powerW: targetPower, weightKg: weight, intensityPctFTP: targetPct)
+        let burn = PhysioFueling.estimateCarbBurnRate(powerW: targetPower, weightKg: state.weight, intensityPctFTP: targetPct)
         PhysioMetricRow(cards: [
             PhysioMetricCard(label: "Spalanie CHO", value: String(format: "%.0f g/h", burn)),
             PhysioMetricCard(label: "Polecane spożycie CHO", value: String(format: "%.0f g/h", plan.carbIntakeGH)),
@@ -222,7 +234,7 @@ struct PhysioFuelingTabView: View {
         PhysioSectionTitle(text: "🔥 Spalanie CHO wg Strefy")
         let zonesPct = [0.50, 0.65, 0.82, 0.95, 1.10]
         let zoneNames = ["Z1", "Z2", "Z3", "Z4", "Z5"]
-        let burnRates = zonesPct.map { PhysioFueling.estimateCarbBurnRate(powerW: cp * $0, weightKg: weight, intensityPctFTP: $0) }
+        let burnRates = zonesPct.map { PhysioFueling.estimateCarbBurnRate(powerW: cp * $0, weightKg: state.weight, intensityPctFTP: $0) }
         PhysioBarChart(
             title: "Spalanie CHO wg Strefy Intensywności",
             xLabel: "Strefa",

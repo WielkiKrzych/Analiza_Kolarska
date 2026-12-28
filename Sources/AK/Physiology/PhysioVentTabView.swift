@@ -2,16 +2,22 @@ import SwiftUI
 import Charts
 import Foundation
 
+
+// MARK: - PhysioVentTabView view state
+final class PhysioVentTabViewState: ObservableObject {
+    @Published var startSec: Double = 600
+    @Published var endSec: Double = 1200
+    @Published var brStart: Double = 600
+    @Published var brEnd: Double = 1200
+    @Published var tvStart: Double = 600
+    @Published var tvEnd: Double = 1200
+}
+
 struct PhysioVentTabView: View {
+    @StateObject private var state = PhysioVentTabViewState()
     let ride: Ride
     let settings: Settings
     let frame: PhysioFrame
-    @State private var startSec: Double = 600
-    @State private var endSec: Double = 1200
-    @State private var brStart: Double = 600
-    @State private var brEnd: Double = 1200
-    @State private var tvStart: Double = 600
-    @State private var tvEnd: Double = 1200
 
     init(ride: Ride, settings: Settings) {
         self.ride = ride
@@ -52,12 +58,12 @@ struct PhysioVentTabView: View {
         )
         PhysioInfoText(text: "💡 ANALIZA MANUALNA: Zaznacz obszar na wykresie poniżej (kliknij i przeciągnij), aby sprawdzić nachylenie lokalne.")
         HStack {
-            PhysioRangeInput(label: "Start VE [s]", value: $startSec)
-            PhysioRangeInput(label: "Koniec VE [s]", value: $endSec)
+            PhysioRangeInput(label: "Start VE [s]", value: Binding(get: { state.startSec }, set: { state.startSec = $0 }))
+            PhysioRangeInput(label: "Koniec VE [s]", value: Binding(get: { state.endSec }, set: { state.endSec = $0 }))
         }
         veSection(frame: frame)
         brSection(frame: frame)
-        tvSection(frame: frame)
+        tvSection(frame: frame, tvStartBinding: Binding(get: { state.tvStart }, set: { state.tvStart = $0 }), tvEndBinding: Binding(get: { state.tvEnd }, set: { state.tvEnd = $0 }))
         advancedSection(frame: frame)
         rawSection(frame: frame)
         theorySection
@@ -67,8 +73,8 @@ struct PhysioVentTabView: View {
     private func veSection(frame: PhysioFrame) -> some View {
         let time = frame.colOrEmpty("time")
         let ve = frame.colOrEmpty("ve")
-        let idx = physioIndicesInRange(time: time, limit: ve.count, start: startSec, end: endSec)
-        if idx.isEmpty || endSec <= startSec {
+        let idx = physioIndicesInRange(time: time, limit: ve.count, start: state.startSec, end: state.endSec)
+        if idx.isEmpty || state.endSec <= state.startSec {
             PhysioWarningText(text: "Brak danych w wybranym zakresie.", color: .orange)
         } else {
             let intTime = idx.map { time[$0] }
@@ -83,8 +89,8 @@ struct PhysioVentTabView: View {
             let slope = (try? PhysioMath.linregress(intTime, intVE))?.slope ?? 0
             let intercept = (try? PhysioMath.linregress(intTime, intVE))?.intercept ?? 0
             let trendDesc = intTime.count > 1 ? String(format: "%.4f L/s", slope) : "N/A"
-            let durSec = Int(endSec - startSec)
-            Text("METRYKI MANUALNE: \(physioTimeStringFromDouble(startSec)) - \(physioTimeStringFromDouble(endSec)) (\(durSec)s)")
+            let durSec = Int(state.endSec - state.startSec)
+            Text("METRYKI MANUALNE: \(physioTimeStringFromDouble(state.startSec)) - \(physioTimeStringFromDouble(state.endSec)) (\(durSec)s)")
                 .font(.headline).padding(.top, 6)
             PhysioMetricRow(cards: [
                 PhysioMetricCard(label: "Śr. Moc", value: String(format: "%.0f W", avgWatts)),
@@ -103,9 +109,9 @@ struct PhysioVentTabView: View {
                     PhysioChartSeries(name: "VE (L/min)", color: .orange, points: physioLinePoints(x: time, y: veSmooth)),
                     PhysioChartSeries(name: "Trend VE (Man)", color: .yellow, points: physioLinePoints(x: trendX, y: trendY))
                 ],
-                vLines: [startSec, endSec],
+                vLines: [state.startSec, state.endSec],
                 height: 260,
-                onRangeSelect: { a, b in startSec = a; endSec = b }
+                onRangeSelect: { a, b in state.startSec = a; state.endSec = b }
             )
             if let p5 = frame.columns["watts_smooth_5s"] ?? frame.columns["watts"] {
                 PhysioLineChart(
@@ -113,7 +119,7 @@ struct PhysioVentTabView: View {
                     xLabel: "Czas [s]",
                     yLabel: "Moc [W]",
                     series: [PhysioChartSeries(name: "Power", color: .blue, points: physioLinePoints(x: time, y: p5))],
-                    vLines: [startSec, endSec],
+                    vLines: [state.startSec, state.endSec],
                     height: 130
                 )
             }
@@ -129,11 +135,11 @@ struct PhysioVentTabView: View {
             PhysioSectionTitle(text: "🫁 Częstość Oddechów (Breath Rate)")
             PhysioInfoText(text: "💡 ANALIZA BR: Zaznacz obszar na wykresie (kliknij i przeciągnij), aby sprawdzić statystyki i trend.")
             HStack {
-                PhysioRangeInput(label: "Start BR [s]", value: $brStart)
-                PhysioRangeInput(label: "Koniec BR [s]", value: $brEnd)
+                PhysioRangeInput(label: "Start BR [s]", value: Binding(get: { state.brStart }, set: { state.brStart = $0 }))
+                PhysioRangeInput(label: "Koniec BR [s]", value: Binding(get: { state.brEnd }, set: { state.brEnd = $0 }))
             }
-            let idx = physioIndicesInRange(time: time, limit: rr.count, start: brStart, end: brEnd)
-            if !idx.isEmpty && brEnd > brStart {
+            let idx = physioIndicesInRange(time: time, limit: rr.count, start: state.brStart, end: state.brEnd)
+            if !idx.isEmpty && state.brEnd > state.brStart {
                 let intTime = idx.map { time[$0] }
                 let intRR = idx.map { rr[$0] }
                 let avgBR = PhysioMath.mean(intRR)
@@ -160,9 +166,9 @@ struct PhysioVentTabView: View {
                         PhysioChartSeries(name: "BR (/min)", color: .green, points: physioLinePoints(x: time, y: rrSmooth)),
                         PhysioChartSeries(name: "Trend BR", color: .yellow, points: physioLinePoints(x: intTime, y: trendY))
                     ],
-                    vLines: [brStart, brEnd],
+                    vLines: [state.brStart, state.brEnd],
                     height: 220,
-                    onRangeSelect: { a, b in brStart = a; brEnd = b }
+                    onRangeSelect: { a, b in state.brStart = a; state.brEnd = b }
                 )
             } else {
                 PhysioWarningText(text: "Brak danych w wybranym zakresie BR.", color: .orange)
@@ -173,7 +179,7 @@ struct PhysioVentTabView: View {
     }
 
     @ViewBuilder
-    private func tvSection(frame: PhysioFrame) -> some View {
+    private func tvSection(frame: PhysioFrame, tvStartBinding: Binding<Double>, tvEndBinding: Binding<Double>) -> some View {
         if let rrName = physioBreathRateColumn(frame), let veArr = frame.col("ve"), let rrArr = frame.col(rrName) {
             let time = frame.colOrEmpty("time")
             let tidal = physioTidalArray(ve: veArr, rr: rrArr)
@@ -181,11 +187,11 @@ struct PhysioVentTabView: View {
             PhysioSectionTitle(text: "💨 Objętość Oddechowa (Tidal Volume)")
             PhysioInfoText(text: "💡 ANALIZA VT: Zaznacz obszar na wykresie (kliknij i przeciągnij), aby sprawdzić statystyki i trend. VT = VE / BR.")
             HStack {
-                PhysioRangeInput(label: "Start VT [s]", value: $tvStart)
-                PhysioRangeInput(label: "Koniec VT [s]", value: $tvEnd)
+                PhysioRangeInput(label: "Start VT [s]", value: tvStartBinding)
+                PhysioRangeInput(label: "Koniec VT [s]", value: tvEndBinding)
             }
-            let idx = physioIndicesInRange(time: time, limit: tidal.count, start: tvStart, end: tvEnd)
-            if !idx.isEmpty && tvEnd > tvStart {
+            let idx = physioIndicesInRange(time: time, limit: tidal.count, start: state.tvStart, end: state.tvEnd)
+            if !idx.isEmpty && state.tvEnd > state.tvStart {
                 let intTime = idx.map { time[$0] }
                 let intTV = idx.map { tidal[$0] }.filter { $0.isFinite }
                 let avgTV = PhysioMath.mean(intTV)
@@ -221,9 +227,9 @@ struct PhysioVentTabView: View {
                         PhysioChartSeries(name: "VT (L)", color: .purple, points: physioLinePoints(x: time, y: tvSmooth)),
                         PhysioChartSeries(name: "Trend VT", color: .yellow, points: physioLinePoints(x: validTime, y: trendY))
                     ],
-                    vLines: [tvStart, tvEnd],
+                    vLines: [state.tvStart, state.tvEnd],
                     height: 220,
-                    onRangeSelect: { a, b in tvStart = a; tvEnd = b }
+                    onRangeSelect: { a, b in tvStartBinding.wrappedValue = a; tvEndBinding.wrappedValue = b }
                 )
             } else {
                 PhysioWarningText(text: "Brak danych w wybranym zakresie VT.", color: .orange)
@@ -273,7 +279,7 @@ struct PhysioVentTabView: View {
     private func rawSection(frame: PhysioFrame) -> some View {
         DisclosureGroup("🔧 Szczegółowa Analiza (Surowe Dane)") {
             let time = frame.colOrEmpty("time")
-            let idx = physioIndicesInRange(time: time, limit: time.count, start: startSec, end: endSec)
+            let idx = physioIndicesInRange(time: time, limit: time.count, start: state.startSec, end: state.endSec)
             let watts = frame.colOrEmpty("watts")
             let ve = frame.colOrEmpty("ve")
             let intWatts = idx.compactMap { i -> Double? in i < watts.count ? watts[i] : nil }

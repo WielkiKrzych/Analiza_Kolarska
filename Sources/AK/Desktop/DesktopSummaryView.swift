@@ -1,15 +1,21 @@
 import SwiftUI
 
 /// "📊 Podsumowanie" tab (modules/ui/summary.py) + summary PDF export (app.py).
+
+// MARK: - AKDSummaryTabView view state
+final class AKDSummaryTabViewState: ObservableObject {
+    @Published var pdfData: Data? = nil
+    @Published var pdfMessage: String? = nil
+    @Published var pdfIsError: Bool = false
+}
+
 struct AKDSummaryTabView: View {
+    @StateObject private var state = AKDSummaryTabViewState()
     let data: AKDSummaryData
     let pipeline: AKDPipelineResult
     let settings: Settings
     let fileName: String
 
-    @State private var pdfData: Data? = nil
-    @State private var pdfMessage: String? = nil
-    @State private var pdfIsError: Bool = false
 
     private let gridColumns = [GridItem(.adaptive(minimum: 150), spacing: 10)]
 
@@ -491,21 +497,21 @@ struct AKDSummaryTabView: View {
                     }
                     .buttonStyle(.borderedProminent)
 
-                    if let message = pdfMessage {
+                    if let message = state.pdfMessage {
                         AKDInfoBox(
                             text: message,
-                            color: pdfIsError ? AKDColors.bad : AKDColors.good,
-                            icon: pdfIsError ? "❌" : "✅"
+                            color: state.pdfIsError ? AKDColors.bad : AKDColors.good,
+                            icon: state.pdfIsError ? "❌" : "✅"
                         )
                     }
 
-                    if let data = pdfData {
+                    if let data = state.pdfData {
                         Button {
                             let base = fileName.isEmpty ? "raport" : "raport_\(fileName)"
                             let name = base.lowercased().hasSuffix(".pdf") ? base : "\(base).pdf"
                             let saved = AKDPDF.save(data: data, defaultName: name)
-                            pdfMessage = saved ? "Zapisano PDF." : "Anulowano zapis PDF."
-                            pdfIsError = false
+                            state.pdfMessage = saved ? "Zapisano PDF." : "Anulowano zapis PDF."
+                            state.pdfIsError = false
                         } label: {
                             Label("⬇️ Pobierz PDF", systemImage: "arrow.down.doc")
                         }
@@ -522,13 +528,13 @@ struct AKDSummaryTabView: View {
             pipeline: pipeline, summary: data, settings: settings, fileName: fileName
         )
         if bytes.isEmpty {
-            pdfData = nil
-            pdfMessage = "Nie udało się wygenerować PDF."
-            pdfIsError = true
+            state.pdfData = nil
+            state.pdfMessage = "Nie udało się wygenerować PDF."
+            state.pdfIsError = true
         } else {
-            pdfData = bytes
-            pdfMessage = "Wygenerowano PDF (\(bytes.count) B)."
-            pdfIsError = false
+            state.pdfData = bytes
+            state.pdfMessage = "Wygenerowano PDF (\(bytes.count) B)."
+            state.pdfIsError = false
         }
     }
 }

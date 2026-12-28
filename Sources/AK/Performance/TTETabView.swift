@@ -1,11 +1,17 @@
 import Foundation
 import SwiftUI
 
+
+// MARK: - AKPerfTTETabView view state
+final class AKPerfTTETabViewState: ObservableObject {
+    @Published var targetPct: Double = 100
+    @Published var tolPct: Double = 5
+}
+
 struct AKPerfTTETabView: View {
+    @StateObject private var state = AKPerfTTETabViewState()
     let settings: Settings
     private let frame: AKPerfFrame
-    @State private var targetPct: Double = 100
-    @State private var tolPct: Double = 5
 
     init(ride: Ride, settings: Settings) {
         self.settings = settings
@@ -47,18 +53,18 @@ struct AKPerfTTETabView: View {
                 AKPerfSectionTitle(text: "⚙️ Konfiguracja")
                 HStack(alignment: .center, spacing: 24) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Docelowy % FTP: \(AKPerfMath.formatFixed(targetPct, 0))")
+                        Text("Docelowy % FTP: \(AKPerfMath.formatFixed(state.targetPct, 0))")
                             .font(.system(size: 11))
                             .foregroundColor(AKPerfTheme.mutedText)
-                        Slider(value: $targetPct, in: 70...120, step: 5)
+                        Slider(value: Binding(get: { state.targetPct }, set: { state.targetPct = $0 }), in: 70...120, step: 5)
                             .frame(width: 260)
                             .help("Procent FTP, który chcesz analizować")
                     }
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Tolerancja [%]: \(AKPerfMath.formatFixed(tolPct, 0))")
+                        Text("Tolerancja [%]: \(AKPerfMath.formatFixed(state.tolPct, 0))")
                             .font(.system(size: 11))
                             .foregroundColor(AKPerfTheme.mutedText)
-                        Slider(value: $tolPct, in: 1...10, step: 1)
+                        Slider(value: Binding(get: { state.tolPct }, set: { state.tolPct = $0 }), in: 1...10, step: 1)
                             .frame(width: 220)
                             .help("Dopuszczalne odchylenie od docelowej mocy")
                     }
@@ -66,9 +72,9 @@ struct AKPerfTTETabView: View {
 
                 let result = AKPerfTTE.computeTTEResult(
                     powerSeries: frame.values("watts"),
-                    targetPct: targetPct,
+                    targetPct: state.targetPct,
                     ftp: AKPerfSettingsAccess.tteFTP(settings),
-                    tolPct: tolPct
+                    tolPct: state.tolPct
                 )
                 AKPerfSectionTitle(text: "📊 Wyniki Sesji")
                 let evalResult = evaluation(result.tteSeconds)
@@ -81,7 +87,7 @@ struct AKPerfTTETabView: View {
                     AKPerfMetricCard(
                         label: "Zakres Mocy",
                         value: "\(AKPerfMath.formatFixed(result.targetPowerMin, 0)) - \(AKPerfMath.formatFixed(result.targetPowerMax, 0)) W",
-                        help: "\(AKPerfMath.formatFixed(targetPct, 0))% FTP ± \(AKPerfMath.formatFixed(tolPct, 0))%"
+                        help: "\(AKPerfMath.formatFixed(state.targetPct, 0))% FTP ± \(AKPerfMath.formatFixed(state.tolPct, 0))%"
                     )
                     AKPerfMetricCard(
                         label: "Ocena",

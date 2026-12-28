@@ -36,6 +36,9 @@ struct HistoryMetricCard: View {
 // MARK: - SQLite history tab
 
 final class HistorySessionsModel: ObservableObject {
+    @Published var showingImporter: Bool = false
+    @Published var importMessage: String? = nil
+    @Published var importFolderResult: String? = nil
     @Published var sessions: [HistorySessionRecord] = []
     @Published var backups: [URL] = []
     @Published var errorMessage: String?
@@ -265,9 +268,6 @@ struct HistorySessionsView: View {
     let onLoad: (Ride) -> Void
 
     @StateObject private var model = HistorySessionsModel()
-    @State private var showingImporter = false
-    @State private var importMessage: String?
-    @State private var importFolderResult: String?
 
     var body: some View {
         ScrollView {
@@ -284,17 +284,17 @@ struct HistorySessionsView: View {
                     }
                     .pickerStyle(.menu)
                     Button("Odśwież") { model.load() }
-                    Button("Wczytaj plik CSV") { showingImporter = true }
+                    Button("Wczytaj plik CSV") { model.showingImporter = true }
                     Button("Importuj folder CSV") { importFolder() }
                 }
                 Text("Baza: \(model.storeURL.path)").font(.caption2).foregroundStyle(.secondary)
                 if let error = model.errorMessage {
                     Text(error).foregroundStyle(.red)
                 }
-                if let message = importMessage {
+                if let message = model.importMessage {
                     Text(message).font(.callout)
                 }
-                if let message = importFolderResult {
+                if let message = model.importFolderResult {
                     Text(message).font(.callout)
                 }
 
@@ -336,7 +336,7 @@ struct HistorySessionsView: View {
             model.refreshBackups()
         }
         .fileImporter(
-            isPresented: $showingImporter,
+            isPresented: $model.showingImporter,
             allowedContentTypes: [.commaSeparatedText, .plainText],
             allowsMultipleSelection: false
         ) { result in
@@ -348,12 +348,12 @@ struct HistorySessionsView: View {
                 do {
                     let loaded = try RideImporter.load(url)
                     onLoad(loaded)
-                    importMessage = "Wczytano: \(loaded.name)"
+                    model.importMessage = "Wczytano: \(loaded.name)"
                 } catch {
-                    importMessage = "Błąd wczytania: \(error.localizedDescription)"
+                    model.importMessage = "Błąd wczytania: \(error.localizedDescription)"
                 }
             case .failure(let error):
-                importMessage = "Błąd: \(error.localizedDescription)"
+                model.importMessage = "Błąd: \(error.localizedDescription)"
             }
         }
     }
@@ -366,7 +366,7 @@ struct HistorySessionsView: View {
                 if let first = messages.first, success == 0 && fail == 0 {
                     text = first
                 }
-                importFolderResult = text
+                model.importFolderResult = text
                 model.load()
             }
         }

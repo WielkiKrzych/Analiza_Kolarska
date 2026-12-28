@@ -86,21 +86,27 @@ struct AKPerfMarkdownText: View {
     }
 }
 
+
+// MARK: - AKPerfExpander view state
+final class AKPerfExpanderState: ObservableObject {
+    @Published var isExpanded: Bool = false
+}
+
 struct AKPerfExpander<Content: View>: View {
+    @StateObject private var state = AKPerfExpanderState()
     let title: String
     var initiallyExpanded: Bool = false
     let content: () -> Content
-    @State private var isExpanded: Bool
 
     init(title: String, initiallyExpanded: Bool = false, @ViewBuilder content: @escaping () -> Content) {
         self.title = title
         self.initiallyExpanded = initiallyExpanded
         self.content = content
-        _isExpanded = State(initialValue: initiallyExpanded)
+        state.isExpanded = initiallyExpanded
     }
 
     var body: some View {
-        DisclosureGroup(title, isExpanded: $isExpanded) {
+        DisclosureGroup(title, isExpanded: Binding(get: { state.isExpanded }, set: { state.isExpanded = $0 })) {
             content()
                 .padding(.top, 6)
         }
@@ -367,7 +373,14 @@ enum AKPerfChartLayout {
     }
 }
 
+
+// MARK: - AKPerfLineChart view state
+final class AKPerfLineChartState: ObservableObject {
+    @Published var hoverLocation: CGPoint? = nil
+}
+
 struct AKPerfLineChart: View {
+    @StateObject private var state = AKPerfLineChartState()
     let series: [AKPerfChartSeries]
     var bands: [AKPerfChartBand] = []
     var bandSeries: [AKPerfChartBandSeries] = []
@@ -384,7 +397,6 @@ struct AKPerfLineChart: View {
     var reversedX: Bool = false
     var xRange: ClosedRange<Double>? = nil
 
-    @State private var hoverLocation: CGPoint? = nil
 
     private func computeGeometry(size: CGSize) -> AKPerfPlotGeometry {
         let hasRight = series.contains(where: { $0.axis == 1 }) || y2Label != nil
@@ -620,7 +632,7 @@ struct AKPerfLineChart: View {
                      color: AKPerfTheme.mutedText, size: AKPerfChartLayout.titleFontSize)
         }
         // Hover crosshair and tooltip (drawn inside the plot context).
-        if let hover = hoverLocation, plot.contains(hover) {
+        if let hover = state.hoverLocation, plot.contains(hover) {
             let xValue = geo.xMin + Double((hover.x - plot.minX) / plot.width) * (geo.xMax - geo.xMin)
             let actualX = geo.reversedX ? (geo.xMin + geo.xMax - xValue) : xValue
             var lines: [(Color, String)] = []
@@ -696,8 +708,8 @@ struct AKPerfLineChart: View {
                     .cornerRadius(8)
                     .onContinuousHover { phase in
                         switch phase {
-                        case .active(let location): hoverLocation = location
-                        case .ended: hoverLocation = nil
+                        case .active(let location): state.hoverLocation = location
+                        case .ended: state.hoverLocation = nil
                         }
                     }
             }
@@ -717,7 +729,14 @@ struct AKPerfScatterAnnotation {
     var corner: Corner
 }
 
+
+// MARK: - AKPerfScatterChart view state
+final class AKPerfScatterChartState: ObservableObject {
+    @Published var hoverLocation: CGPoint? = nil
+}
+
 struct AKPerfScatterChart: View {
+    @StateObject private var state = AKPerfScatterChartState()
     let data: AKPerfScatterData
     var annotations: [AKPerfScatterAnnotation] = []
     var height: CGFloat = 450
@@ -728,7 +747,6 @@ struct AKPerfScatterChart: View {
     var colorFormat: (Double) -> String = { AKPerfMath.formatFixed($0, 0) }
     var colorLabel: String = "Czas [min]"
 
-    @State private var hoverLocation: CGPoint? = nil
 
     private static let viridisStops: [Color] = [
         Color(akHex: "#440154"), Color(akHex: "#3b528b"), Color(akHex: "#21918c"),
@@ -879,7 +897,7 @@ struct AKPerfScatterChart: View {
                     drawText(&ctx, "kolor: \(colorLabel)", at: AKPerfChartLayout.y2TitlePoint(size: size),
                              anchor: .topTrailing, color: AKPerfTheme.mutedText, size: 10)
 
-                    if let hover = hoverLocation, plot.contains(hover) {
+                    if let hover = state.hoverLocation, plot.contains(hover) {
                         var nearest: (AKPerfScatterPoint, CGFloat)?
                         for p in data.points where p.x.isFinite && p.y.isFinite {
                             let pt = CGPoint(x: px(p.x), y: py(p.y))
@@ -915,8 +933,8 @@ struct AKPerfScatterChart: View {
                 .cornerRadius(8)
                 .onContinuousHover { phase in
                     switch phase {
-                    case .active(let location): hoverLocation = location
-                    case .ended: hoverLocation = nil
+                    case .active(let location): state.hoverLocation = location
+                    case .ended: state.hoverLocation = nil
                     }
                 }
             }

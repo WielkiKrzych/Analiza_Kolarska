@@ -15,7 +15,7 @@ if [ -d "$SDK_PATH" ]; then
 fi
 
 echo "==> Budowanie biblioteki Rust (ak_core, release)…"
-(cd rust && cargo build --release)
+(cd "$SCRIPT_DIR/rust" && cargo build --release)
 
 echo "==> Budowanie pakietu Swift (release)…"
 swift build "${BUILD_ARGS[@]}"
@@ -31,6 +31,7 @@ mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
 
 cp "$EXEC_PATH" "$APP_BUNDLE/Contents/MacOS/$EXEC_NAME"
 chmod +x "$APP_BUNDLE/Contents/MacOS/$EXEC_NAME"
+cp "$SCRIPT_DIR/rust/target/release/libak_core.dylib" "$APP_BUNDLE/Contents/Resources/"
 
 # Convert the repository icon into AppIcon.icns.
 ICON_PNG="$SCRIPT_DIR/icon.png"

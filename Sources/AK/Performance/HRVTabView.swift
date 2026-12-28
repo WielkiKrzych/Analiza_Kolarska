@@ -1,10 +1,16 @@
 import Foundation
 import SwiftUI
 
+
+// MARK: - AKPerfHRVTabView view state
+final class AKPerfHRVTabViewState: ObservableObject {
+    @Published var result: AKPerfHRVResult? = nil
+    @Published var errorMessage: String? = nil
+}
+
 struct AKPerfHRVTabView: View {
     private let raw: AKPerfRawData
-    @State private var result: AKPerfHRVResult?
-    @State private var errorMessage: String?
+    @StateObject private var state = AKPerfHRVTabViewState()
 
     init(ride: Ride, settings: Settings) {
         _ = settings
@@ -12,11 +18,11 @@ struct AKPerfHRVTabView: View {
     }
 
     private var hasRows: Bool {
-        return !(result?.rows.isEmpty ?? true)
+        return !(state.result?.rows.isEmpty ?? true)
     }
 
     private func enrichedRows() -> [AKPerfHRVRow] {
-        guard let rows = result?.rows, !rows.isEmpty else { return [] }
+        guard let rows = state.result?.rows, !rows.isEmpty else { return [] }
         let origTimes = raw.values("time")
         let origWatts: [Double]
         if let w = raw.columns["power_smooth"] ?? raw.columns["watts_smooth"] {
@@ -118,17 +124,17 @@ struct AKPerfHRVTabView: View {
                 HStack(spacing: 12) {
                     Button("🚀 Oblicz HRV i DFA Alpha-1") {
                         let computed = AKPerfHRV.calculateDynamicDFA(raw: raw)
-                        result = computed
-                        errorMessage = computed.error
+                        state.result = computed
+                        state.errorMessage = computed.error
                     }
-                    if errorMessage != nil {
+                    if state.errorMessage != nil {
                         Button("🧹 Wyczyść błędy") {
-                            errorMessage = nil
+                            state.errorMessage = nil
                         }
                     }
                 }
                 debugSection
-                if let error = errorMessage {
+                if let error = state.errorMessage {
                     AKPerfCallout(kind: .error, text: "❌ Błąd DFA: \(error)")
                 }
                 AKPerfCallout(kind: .warning, text: AKPerfCopy.hrvMissingDataWarning)

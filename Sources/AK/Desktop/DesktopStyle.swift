@@ -152,9 +152,15 @@ struct AKDPanel<Content: View>: View {
     }
 }
 
+
+// MARK: - AKDDisclosure view state
+final class AKDDisclosureState: ObservableObject {
+    @Published var expanded: Bool = false
+}
+
 struct AKDDisclosure<Content: View>: View {
+    @StateObject private var state = AKDDisclosureState()
     var title: String
-    @State private var expanded: Bool = false
     @ViewBuilder var content: () -> Content
 
     init(title: String, @ViewBuilder content: @escaping () -> Content) {
@@ -165,17 +171,17 @@ struct AKDDisclosure<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Button {
-                expanded.toggle()
+                state.expanded.toggle()
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                    Image(systemName: state.expanded ? "chevron.down" : "chevron.right")
                         .font(.caption.bold())
                     Text(title).font(.callout.weight(.medium))
                 }
                 .foregroundStyle(AKDColors.accent)
             }
             .buttonStyle(.plain)
-            if expanded {
+            if state.expanded {
                 content()
             }
         }

@@ -1,6 +1,14 @@
 import Foundation
 import SwiftUI
 
+
+// MARK: - AKPerfDriftMapsTabView view state
+final class AKPerfDriftMapsTabViewState: ObservableObject {
+    @Published var selectedSegment: Int = 0
+    @Published var tolerance: Double = 10.0
+    @Published var manualPower: Double = 200.0
+}
+
 struct AKPerfDriftMapsTabView: View {
     private let frame: AKPerfFrame
     private let hasHR: Bool
@@ -11,9 +19,7 @@ struct AKPerfDriftMapsTabView: View {
     private let overallDrift: AKPerfOverallDrift
     private let overallJSON: String
 
-    @State private var selectedSegment: Int = 0
-    @State private var tolerance: Double = 10.0
-    @State private var manualPower: Double
+    @StateObject private var state = AKPerfDriftMapsTabViewState()
 
     init(ride: Ride, settings: Settings) {
         let session = AKPerfSessionData(ride: ride, settings: settings)
@@ -36,7 +42,7 @@ struct AKPerfDriftMapsTabView: View {
                 defaultPower = min(500.0, max(50.0, Double(Int(median))))
             }
         }
-        _manualPower = State(initialValue: defaultPower)
+        state.manualPower = defaultPower
     }
 
     private func segmentOption(_ index: Int) -> String {
@@ -47,14 +53,14 @@ struct AKPerfDriftMapsTabView: View {
 
     private var trendResult: AKPerfTrendAtPower? {
         if segments.isEmpty {
-            let target = min(500.0, max(50.0, manualPower))
+            let target = min(500.0, max(50.0, state.manualPower))
             return AKPerfDriftMaps.trendAtConstantPower(
-                frame: frame, powerTarget: target, tolerancePct: tolerance
+                frame: frame, powerTarget: target, tolerancePct: state.tolerance
             )
         }
-        let idx = min(max(0, selectedSegment), segments.count - 1)
+        let idx = min(max(0, state.selectedSegment), segments.count - 1)
         return AKPerfDriftMaps.trendAtConstantPower(
-            frame: frame, powerTarget: segments[idx].avgPower, tolerancePct: tolerance
+            frame: frame, powerTarget: segments[idx].avgPower, tolerancePct: state.tolerance
         )
     }
 
@@ -190,15 +196,15 @@ struct AKPerfDriftMapsTabView: View {
                     AKPerfMarkdownText(text: "**Ręczny wybór mocy:**")
                     HStack(alignment: .center, spacing: 16) {
                         Stepper(
-                            "Docelowa moc [W]: \(AKPerfMath.formatFixed(min(500.0, max(50.0, manualPower)), 0))",
-                            value: $manualPower, in: 50...500, step: 10
+                            "Docelowa moc [W]: \(AKPerfMath.formatFixed(min(500.0, max(50.0, state.manualPower)), 0))",
+                            value: Binding(get: { Int(state.manualPower) }, set: { state.manualPower = Double($0) }), in: 50...500, step: 10
                         )
                         .frame(width: 260)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Tolerancja [%]: \(AKPerfMath.formatFixed(tolerance, 0))")
+                            Text("Tolerancja [%]: \(AKPerfMath.formatFixed(state.tolerance, 0))")
                                 .font(.system(size: 11))
                                 .foregroundColor(AKPerfTheme.mutedText)
-                            Slider(value: $tolerance, in: 5...20, step: 1)
+                            Slider(value: $state.tolerance, in: 5...20, step: 1)
                                 .frame(width: 220)
                         }
                     }
@@ -213,25 +219,25 @@ struct AKPerfDriftMapsTabView: View {
                         )
                         driftMetricsCards(trend.metrics)
                     } else {
-                        let target = min(500.0, max(50.0, manualPower))
+                        let target = min(500.0, max(50.0, state.manualPower))
                         AKPerfCallout(
                             kind: .warning,
-                            text: "Brak danych w zakresie \(AKPerfMath.formatFixed(target, 0))W ±\(AKPerfMath.formatFixed(tolerance, 0))%."
+                            text: "Brak danych w zakresie \(AKPerfMath.formatFixed(target, 0))W ±\(AKPerfMath.formatFixed(state.tolerance, 0))%."
                         )
                     }
                 } else {
                     HStack(alignment: .center, spacing: 16) {
-                        Picker("Wybierz segment stałej mocy:", selection: $selectedSegment) {
+                        Picker("Wybierz segment stałej mocy:", selection: $state.selectedSegment) {
                             ForEach(segments.indices, id: \.self) { idx in
                                 Text(segmentOption(idx)).tag(idx)
                             }
                         }
                         .frame(maxWidth: 380)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Tolerancja [%]: \(AKPerfMath.formatFixed(tolerance, 0))")
+                            Text("Tolerancja [%]: \(AKPerfMath.formatFixed(state.tolerance, 0))")
                                 .font(.system(size: 11))
                                 .foregroundColor(AKPerfTheme.mutedText)
-                            Slider(value: $tolerance, in: 5...20, step: 1)
+                            Slider(value: $state.tolerance, in: 5...20, step: 1)
                                 .frame(width: 220)
                         }
                     }
