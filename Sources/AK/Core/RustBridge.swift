@@ -29,9 +29,9 @@ public final class RustBridge: @unchecked Sendable {
 
     public static let shared = RustBridge()
 
-    private let handle: UnsafeMutableRawPointer?
+    private static let handle: UnsafeMutableRawPointer = openLibrary()
 
-    private init() {
+    private static func openLibrary() -> UnsafeMutableRawPointer {
         // Szukaj dylib w Resources aplikacji (po spakowaniu) oraz w katalogu rust/target/release (dewelopersko).
         var dylibPath: String?
 
@@ -59,26 +59,22 @@ public final class RustBridge: @unchecked Sendable {
             fatalError("Nie znaleziono biblioteki Rust: libak_core.dylib")
         }
 
-        self.handle = path.withCString { dlopen($0, RTLD_NOW) }
-        if self.handle == nil {
+        let handle = path.withCString { dlopen($0, RTLD_NOW) }
+        guard let h = handle else {
             let errPtr = ak_dlerror(); let msg = errPtr.map { String(cString: $0) } ?? "unknown error"
             fatalError("Błąd dlopen: " + msg)
         }
 
-        loadAllSymbols()
+        return h
     }
 
-    deinit {
-        if let h = handle {
-            dlclose(h)
-        }
-    }
+    private init() {}
 
     // MARK: - Private symbol loading
 
     private typealias DLSymFunc = @convention(c) (UnsafeMutableRawPointer?, UnsafePointer<CChar>) -> UnsafeMutableRawPointer?
 
-    private func loadSymbol(_ name: String) -> UnsafeMutableRawPointer {
+    private static func loadSymbol(_ name: String) -> UnsafeMutableRawPointer {
         let sym = dlsym(handle, name)
         guard sym != nil else {
             let errPtr = ak_dlerror(); let msg = errPtr.map { String(cString: $0) } ?? "unknown error"
@@ -87,85 +83,82 @@ public final class RustBridge: @unchecked Sendable {
         return sym!
     }
 
-    private func loadAllSymbols() {
-        // Wszystkie symbole są ładowane leniwie przy pierwszym użyciu przez getter'y poniżej.
-        // Tu tylko wstępna walidacja, że biblioteka jest dostępna.
-    }
+    // MARK: - Symbole
 
-    // MARK: - Symbol lazy getters
+    // Symbole są wczytywane raz, w init singletona, bo `lazy var` nie jest bezpieczne przy użyciu z kilku wątków.
 
-    private lazy var sym_ak_ride_create: UnsafeMutableRawPointer = loadSymbol("ak_ride_create")
-    private lazy var sym_ak_ride_add_column: UnsafeMutableRawPointer = loadSymbol("ak_ride_add_column")
-    private lazy var sym_ak_ride_get_column: UnsafeMutableRawPointer = loadSymbol("ak_ride_get_column")
-    private lazy var sym_ak_ride_row_count: UnsafeMutableRawPointer = loadSymbol("ak_ride_row_count")
-    private lazy var sym_ak_ride_free: UnsafeMutableRawPointer = loadSymbol("ak_ride_free")
-    private lazy var sym_ak_ride_name: UnsafeMutableRawPointer = loadSymbol("ak_ride_name")
-    private lazy var sym_ak_ride_column_count: UnsafeMutableRawPointer = loadSymbol("ak_ride_column_count")
-    private lazy var sym_ak_ride_column_at: UnsafeMutableRawPointer = loadSymbol("ak_ride_column_at")
+    private let sym_ak_ride_create: UnsafeMutableRawPointer = loadSymbol("ak_ride_create")
+    private let sym_ak_ride_add_column: UnsafeMutableRawPointer = loadSymbol("ak_ride_add_column")
+    private let sym_ak_ride_get_column: UnsafeMutableRawPointer = loadSymbol("ak_ride_get_column")
+    private let sym_ak_ride_row_count: UnsafeMutableRawPointer = loadSymbol("ak_ride_row_count")
+    private let sym_ak_ride_free: UnsafeMutableRawPointer = loadSymbol("ak_ride_free")
+    private let sym_ak_ride_name: UnsafeMutableRawPointer = loadSymbol("ak_ride_name")
+    private let sym_ak_ride_column_count: UnsafeMutableRawPointer = loadSymbol("ak_ride_column_count")
+    private let sym_ak_ride_column_at: UnsafeMutableRawPointer = loadSymbol("ak_ride_column_at")
 
-    private lazy var sym_ak_settings_create_default: UnsafeMutableRawPointer = loadSymbol("ak_settings_create_default")
-    private lazy var sym_ak_settings_set: UnsafeMutableRawPointer = loadSymbol("ak_settings_set")
-    private lazy var sym_ak_settings_get: UnsafeMutableRawPointer = loadSymbol("ak_settings_get")
-    private lazy var sym_ak_settings_free: UnsafeMutableRawPointer = loadSymbol("ak_settings_free")
+    private let sym_ak_settings_create_default: UnsafeMutableRawPointer = loadSymbol("ak_settings_create_default")
+    private let sym_ak_settings_set: UnsafeMutableRawPointer = loadSymbol("ak_settings_set")
+    private let sym_ak_settings_get: UnsafeMutableRawPointer = loadSymbol("ak_settings_get")
+    private let sym_ak_settings_free: UnsafeMutableRawPointer = loadSymbol("ak_settings_free")
 
-    private lazy var sym_ak_preprocess: UnsafeMutableRawPointer = loadSymbol("ak_preprocess")
-    private lazy var sym_ak_import_csv: UnsafeMutableRawPointer = loadSymbol("ak_import_csv")
+    private let sym_ak_preprocess: UnsafeMutableRawPointer = loadSymbol("ak_preprocess")
+    private let sym_ak_import_csv: UnsafeMutableRawPointer = loadSymbol("ak_import_csv")
 
-    private lazy var sym_ak_stats_mean: UnsafeMutableRawPointer = loadSymbol("ak_stats_mean")
-    private lazy var sym_ak_stats_quantile: UnsafeMutableRawPointer = loadSymbol("ak_stats_quantile")
-    private lazy var sym_ak_stats_correlation: UnsafeMutableRawPointer = loadSymbol("ak_stats_correlation")
-    private lazy var sym_ak_stats_nan_min: UnsafeMutableRawPointer = loadSymbol("ak_stats_nan_min")
-    private lazy var sym_ak_stats_nan_max: UnsafeMutableRawPointer = loadSymbol("ak_stats_nan_max")
-    private lazy var sym_ak_stats_nan_sum: UnsafeMutableRawPointer = loadSymbol("ak_stats_nan_sum")
-    private lazy var sym_ak_stats_nan_variance: UnsafeMutableRawPointer = loadSymbol("ak_stats_nan_variance")
-    private lazy var sym_ak_stats_nan_std: UnsafeMutableRawPointer = loadSymbol("ak_stats_nan_std")
-    private lazy var sym_ak_stats_py_round: UnsafeMutableRawPointer = loadSymbol("ak_stats_py_round")
+    private let sym_ak_stats_mean: UnsafeMutableRawPointer = loadSymbol("ak_stats_mean")
+    private let sym_ak_stats_quantile: UnsafeMutableRawPointer = loadSymbol("ak_stats_quantile")
+    private let sym_ak_stats_correlation: UnsafeMutableRawPointer = loadSymbol("ak_stats_correlation")
+    private let sym_ak_stats_nan_min: UnsafeMutableRawPointer = loadSymbol("ak_stats_nan_min")
+    private let sym_ak_stats_nan_max: UnsafeMutableRawPointer = loadSymbol("ak_stats_nan_max")
+    private let sym_ak_stats_nan_sum: UnsafeMutableRawPointer = loadSymbol("ak_stats_nan_sum")
+    private let sym_ak_stats_nan_variance: UnsafeMutableRawPointer = loadSymbol("ak_stats_nan_variance")
+    private let sym_ak_stats_nan_std: UnsafeMutableRawPointer = loadSymbol("ak_stats_nan_std")
+    private let sym_ak_stats_py_round: UnsafeMutableRawPointer = loadSymbol("ak_stats_py_round")
 
-    private lazy var sym_ak_perf_tte: UnsafeMutableRawPointer = loadSymbol("ak_perf_tte")
-    private lazy var sym_ak_perf_linear_regression: UnsafeMutableRawPointer = loadSymbol("ak_perf_linear_regression")
-    private lazy var sym_ak_perf_interp: UnsafeMutableRawPointer = loadSymbol("ak_perf_interp")
+    private let sym_ak_perf_tte: UnsafeMutableRawPointer = loadSymbol("ak_perf_tte")
+    private let sym_ak_perf_linear_regression: UnsafeMutableRawPointer = loadSymbol("ak_perf_linear_regression")
+    private let sym_ak_perf_interp: UnsafeMutableRawPointer = loadSymbol("ak_perf_interp")
 
-    private lazy var sym_ak_physio_butter2_lowpass: UnsafeMutableRawPointer = loadSymbol("ak_physio_butter2_lowpass")
-    private lazy var sym_ak_physio_filtfilt: UnsafeMutableRawPointer = loadSymbol("ak_physio_filtfilt")
-    private lazy var sym_ak_physio_savgol_filter: UnsafeMutableRawPointer = loadSymbol("ak_physio_savgol_filter")
-    private lazy var sym_ak_physio_find_peaks: UnsafeMutableRawPointer = loadSymbol("ak_physio_find_peaks")
-    private lazy var sym_ak_physio_linregress: UnsafeMutableRawPointer = loadSymbol("ak_physio_linregress")
-    private lazy var sym_ak_physio_curve_fit_exp: UnsafeMutableRawPointer = loadSymbol("ak_physio_curve_fit_exp")
-    private lazy var sym_ak_physio_curve_fit_mono_exponential: UnsafeMutableRawPointer = loadSymbol("ak_physio_curve_fit_mono_exponential")
-    private lazy var sym_ak_physio_find_peaks_prominence: UnsafeMutableRawPointer = loadSymbol("ak_physio_find_peaks_prominence")
-    private lazy var sym_ak_physio_uniform_filter_1d: UnsafeMutableRawPointer = loadSymbol("ak_physio_uniform_filter_1d")
-    private lazy var sym_ak_physio_fast_gradient: UnsafeMutableRawPointer = loadSymbol("ak_physio_fast_gradient")
-    private lazy var sym_ak_physio_fast_curvature: UnsafeMutableRawPointer = loadSymbol("ak_physio_fast_curvature")
-    private lazy var sym_ak_physio_gradient: UnsafeMutableRawPointer = loadSymbol("ak_physio_gradient")
-    private lazy var sym_ak_physio_gradient_unit: UnsafeMutableRawPointer = loadSymbol("ak_physio_gradient_unit")
-    private lazy var sym_ak_physio_fill_nan: UnsafeMutableRawPointer = loadSymbol("ak_physio_fill_nan")
-    private lazy var sym_ak_physio_ffill: UnsafeMutableRawPointer = loadSymbol("ak_physio_ffill")
-    private lazy var sym_ak_physio_bfill: UnsafeMutableRawPointer = loadSymbol("ak_physio_bfill")
-    private lazy var sym_ak_physio_pearson: UnsafeMutableRawPointer = loadSymbol("ak_physio_pearson")
-    private lazy var sym_ak_physio_polyfit1: UnsafeMutableRawPointer = loadSymbol("ak_physio_polyfit1")
-    private lazy var sym_ak_physio_two_sided_t_pvalue: UnsafeMutableRawPointer = loadSymbol("ak_physio_two_sided_t_pvalue")
-    private lazy var sym_ak_physio_t_cdf: UnsafeMutableRawPointer = loadSymbol("ak_physio_t_cdf")
-    private lazy var sym_ak_physio_t_quantile: UnsafeMutableRawPointer = loadSymbol("ak_physio_t_quantile")
-    private lazy var sym_ak_physio_np_mean: UnsafeMutableRawPointer = loadSymbol("ak_physio_np_mean")
-    private lazy var sym_ak_physio_clamp: UnsafeMutableRawPointer = loadSymbol("ak_physio_clamp")
-    private lazy var sym_ak_physio_sum: UnsafeMutableRawPointer = loadSymbol("ak_physio_sum")
-    private lazy var sym_ak_physio_arg_max: UnsafeMutableRawPointer = loadSymbol("ak_physio_arg_max")
-    private lazy var sym_ak_physio_arg_min: UnsafeMutableRawPointer = loadSymbol("ak_physio_arg_min")
-    private lazy var sym_ak_physio_cumsum: UnsafeMutableRawPointer = loadSymbol("ak_physio_cumsum")
-    private lazy var sym_ak_physio_diff: UnsafeMutableRawPointer = loadSymbol("ak_physio_diff")
-    private lazy var sym_ak_physio_rolling_median: UnsafeMutableRawPointer = loadSymbol("ak_physio_rolling_median")
-    private lazy var sym_ak_physio_rolling_std_sample: UnsafeMutableRawPointer = loadSymbol("ak_physio_rolling_std_sample")
+    private let sym_ak_physio_butter2_lowpass: UnsafeMutableRawPointer = loadSymbol("ak_physio_butter2_lowpass")
+    private let sym_ak_physio_filtfilt: UnsafeMutableRawPointer = loadSymbol("ak_physio_filtfilt")
+    private let sym_ak_physio_savgol_filter: UnsafeMutableRawPointer = loadSymbol("ak_physio_savgol_filter")
+    private let sym_ak_physio_find_peaks: UnsafeMutableRawPointer = loadSymbol("ak_physio_find_peaks")
+    private let sym_ak_physio_linregress: UnsafeMutableRawPointer = loadSymbol("ak_physio_linregress")
+    private let sym_ak_physio_curve_fit_exp: UnsafeMutableRawPointer = loadSymbol("ak_physio_curve_fit_exp")
+    private let sym_ak_physio_curve_fit_mono_exponential: UnsafeMutableRawPointer = loadSymbol("ak_physio_curve_fit_mono_exponential")
+    private let sym_ak_physio_find_peaks_prominence: UnsafeMutableRawPointer = loadSymbol("ak_physio_find_peaks_prominence")
+    private let sym_ak_physio_uniform_filter_1d: UnsafeMutableRawPointer = loadSymbol("ak_physio_uniform_filter_1d")
+    private let sym_ak_physio_fast_gradient: UnsafeMutableRawPointer = loadSymbol("ak_physio_fast_gradient")
+    private let sym_ak_physio_fast_curvature: UnsafeMutableRawPointer = loadSymbol("ak_physio_fast_curvature")
+    private let sym_ak_physio_gradient: UnsafeMutableRawPointer = loadSymbol("ak_physio_gradient")
+    private let sym_ak_physio_gradient_unit: UnsafeMutableRawPointer = loadSymbol("ak_physio_gradient_unit")
+    private let sym_ak_physio_fill_nan: UnsafeMutableRawPointer = loadSymbol("ak_physio_fill_nan")
+    private let sym_ak_physio_ffill: UnsafeMutableRawPointer = loadSymbol("ak_physio_ffill")
+    private let sym_ak_physio_bfill: UnsafeMutableRawPointer = loadSymbol("ak_physio_bfill")
+    private let sym_ak_physio_pearson: UnsafeMutableRawPointer = loadSymbol("ak_physio_pearson")
+    private let sym_ak_physio_polyfit1: UnsafeMutableRawPointer = loadSymbol("ak_physio_polyfit1")
+    private let sym_ak_physio_two_sided_t_pvalue: UnsafeMutableRawPointer = loadSymbol("ak_physio_two_sided_t_pvalue")
+    private let sym_ak_physio_t_cdf: UnsafeMutableRawPointer = loadSymbol("ak_physio_t_cdf")
+    private let sym_ak_physio_t_quantile: UnsafeMutableRawPointer = loadSymbol("ak_physio_t_quantile")
+    private let sym_ak_physio_np_mean: UnsafeMutableRawPointer = loadSymbol("ak_physio_np_mean")
+    private let sym_ak_physio_clamp: UnsafeMutableRawPointer = loadSymbol("ak_physio_clamp")
+    private let sym_ak_physio_sum: UnsafeMutableRawPointer = loadSymbol("ak_physio_sum")
+    private let sym_ak_physio_arg_max: UnsafeMutableRawPointer = loadSymbol("ak_physio_arg_max")
+    private let sym_ak_physio_arg_min: UnsafeMutableRawPointer = loadSymbol("ak_physio_arg_min")
+    private let sym_ak_physio_cumsum: UnsafeMutableRawPointer = loadSymbol("ak_physio_cumsum")
+    private let sym_ak_physio_diff: UnsafeMutableRawPointer = loadSymbol("ak_physio_diff")
+    private let sym_ak_physio_rolling_median: UnsafeMutableRawPointer = loadSymbol("ak_physio_rolling_median")
+    private let sym_ak_physio_rolling_std_sample: UnsafeMutableRawPointer = loadSymbol("ak_physio_rolling_std_sample")
 
-    private lazy var sym_ak_series_rolling_mean: UnsafeMutableRawPointer = loadSymbol("ak_series_rolling_mean")
-    private lazy var sym_ak_series_centered_rolling_mean: UnsafeMutableRawPointer = loadSymbol("ak_series_centered_rolling_mean")
-    private lazy var sym_ak_series_interpolate_forward_limited: UnsafeMutableRawPointer = loadSymbol("ak_series_interpolate_forward_limited")
-    private lazy var sym_ak_series_ffill_all: UnsafeMutableRawPointer = loadSymbol("ak_series_ffill_all")
-    private lazy var sym_ak_series_bfill_all: UnsafeMutableRawPointer = loadSymbol("ak_series_bfill_all")
-    private lazy var sym_ak_series_ffill_limited: UnsafeMutableRawPointer = loadSymbol("ak_series_ffill_limited")
-    private lazy var sym_ak_series_bfill_limited: UnsafeMutableRawPointer = loadSymbol("ak_series_bfill_limited")
+    private let sym_ak_series_rolling_mean: UnsafeMutableRawPointer = loadSymbol("ak_series_rolling_mean")
+    private let sym_ak_series_centered_rolling_mean: UnsafeMutableRawPointer = loadSymbol("ak_series_centered_rolling_mean")
+    private let sym_ak_series_interpolate_forward_limited: UnsafeMutableRawPointer = loadSymbol("ak_series_interpolate_forward_limited")
+    private let sym_ak_series_ffill_all: UnsafeMutableRawPointer = loadSymbol("ak_series_ffill_all")
+    private let sym_ak_series_bfill_all: UnsafeMutableRawPointer = loadSymbol("ak_series_bfill_all")
+    private let sym_ak_series_ffill_limited: UnsafeMutableRawPointer = loadSymbol("ak_series_ffill_limited")
+    private let sym_ak_series_bfill_limited: UnsafeMutableRawPointer = loadSymbol("ak_series_bfill_limited")
 
-    private lazy var sym_ak_last_error: UnsafeMutableRawPointer = loadSymbol("ak_last_error")
-    private lazy var sym_ak_clear_error: UnsafeMutableRawPointer = loadSymbol("ak_clear_error")
+    private let sym_ak_last_error: UnsafeMutableRawPointer = loadSymbol("ak_last_error")
+    private let sym_ak_clear_error: UnsafeMutableRawPointer = loadSymbol("ak_clear_error")
 
     // MARK: - Public FFI call wrappers
 
