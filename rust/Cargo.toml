@@ -6,7 +6,7 @@ description = "Analiza Kolarska — core analytics ported from Swift to Rust, ex
 
 [lib]
 name = "ak_core"
-crate-type = ["cdylib"]
+crate-type = ["cdylib", "rlib"]
 
 [profile.release]
 opt-level = 3

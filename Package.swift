@@ -15,9 +15,7 @@ let package = Package(
             path: "Sources/AK",
             swiftSettings: [.unsafeFlags(["-Xcc", "-DACCELERATE_NEW_LAPACK"])],
             linkerSettings: [
-                .linkedLibrary("sqlite3"),
-                .linkedLibrary("ak_core"),
-                .unsafeFlags(["-L", "rust/target/release"])
+                .linkedLibrary("sqlite3")
             ]
         ),
         .testTarget(
@@ -25,9 +23,7 @@ let package = Package(
             dependencies: ["AK"],
             path: "Tests/AKTests",
             linkerSettings: [
-                .linkedLibrary("sqlite3"),
-                .linkedLibrary("ak_core"),
-                .unsafeFlags(["-L", "rust/target/release"])
+                .linkedLibrary("sqlite3")
             ]
         )
     ],

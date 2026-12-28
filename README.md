@@ -9,7 +9,7 @@ Interfejs (SwiftUI) działa natywnie na macOS. Ciężkie obliczenia analityczne 
 ## Wymagania
 
 - **macOS 14 lub nowszy**
-- Narzędzia programistyczne Apple (Swift tools 5.10, Xcode Command Line Tools)
+- Narzędzia programistyczne Apple (Swift tools 6.0, Xcode Command Line Tools)
 - **Rust** (cargo 1.70+) — budowanie biblioteki `ak_core` jako `cdylib`
 
 Sprawdzono na Apple Silicon z Apple Swift 6.4.4, SDK macOS 26.5 i Rust 1.100.1.
@@ -23,7 +23,7 @@ bash build.sh
 open .build/AnalizaKolarska.app
 ```
 
-[Skrypt budowania](build.sh) najpierw kompiluje bibliotekę Rust (`cargo build --release` w katalogu `rust/`), kopiuje powstałą bibliotekę dynamiczną `libak_core.dylib` do `Sources/AK/Resources/`, a potem kompiluje pakiet Swift w trybie release, dodaje ikonę i podpisuje aplikację lokalnie (ad hoc). Gotowy pakiet `AnalizaKolarska.app` znajdziesz w ukrytym katalogu `.build`.
+[Skrypt budowania](build.sh) najpierw kompiluje bibliotekę Rust (`cargo build --release` w katalogu `rust/`), potem pakiet Swift w trybie release, umieszcza `libak_core.dylib` w `Contents/Resources` aplikacji, dodaje ikonę i podpisuje aplikację lokalnie (ad hoc). Gotowy pakiet `AnalizaKolarska.app` znajdziesz w ukrytym katalogu `.build`.
 
 ## Pierwszy trening
 

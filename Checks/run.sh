@@ -14,7 +14,7 @@ SDK="/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk"
 if [ ! -d "$SDK" ]; then SDK="$(xcrun --sdk macosx --show-sdk-path)"; fi
 
 # Zawsze buduj bibliotekę Rust (ak_core, release). cargo build jest przyrostowe,
-# więc testy nie będą linkować starej libak_core.a.
+# więc testy nie załadują starej libak_core.dylib.
 echo "==> Budowanie biblioteki Rust (ak_core, release)…"
 (cd "$NATIVE_DIR/rust" && cargo build --release)
 
@@ -120,8 +120,9 @@ swiftc \
     "$SCRIPT_DIR/XCTestShim.swift" \
     "$SCRIPT_DIR/Runner.swift" \
     "$GENERATED_TESTS" \
-    -lsqlite3 \
-    -L"$NATIVE_DIR/rust/target/release" \
-    -lak_core
+    -lsqlite3
+
+# RustBridge szuka biblioteki w Bundle.main (katalog binarki testów).
+cp "$NATIVE_DIR/rust/target/release/libak_core.dylib" "$BUILD_DIR/"
 
 "$BIN" "$@"

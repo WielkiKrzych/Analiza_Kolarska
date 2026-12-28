@@ -45,7 +45,6 @@ public final class RustBridge: @unchecked Sendable {
         if dylibPath == nil {
             // Fallback deweloperski: rust/target/release relative to the project root.
             let candidates = [
-                "/Users/wielkikrzychmbp/Analiza_Kolarska/rust/target/release/libak_core.dylib",
                 FileManager.default.currentDirectoryPath + "/rust/target/release/libak_core.dylib",
             ]
             for c in candidates {
