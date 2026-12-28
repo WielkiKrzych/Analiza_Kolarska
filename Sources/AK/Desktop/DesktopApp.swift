@@ -408,12 +408,43 @@ final class AKDSessionModel: ObservableObject {
 @main
 struct AKDesktopApp: App {
     @StateObject private var model = AKDSessionModel()
+    @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
 
     var body: some Scene {
         WindowGroup("Analiza Kolarska") {
             AKDRootView(model: model)
         }
         .defaultSize(width: 1360, height: 900)
+    }
+}
+
+// MARK: - App delegate — naprawia ponowne otwarcie okna po zamknięciu krzyżykiem i kliknięciu w ikonę Dock.
+
+/// Singleton przechowujący referencję do głównego okna aplikacji.
+@MainActor
+final class WindowManager: ObservableObject, @unchecked Sendable {
+    static let shared = WindowManager()
+    var mainWindow: NSWindow?
+}
+
+/// Delegat aplikacji macOS — przywraca okno po ponownym kliknięciu w Dock i unika zakończenia aplikacji po zamknięciu ostatniego okna.
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.windows.first?.isReleasedWhenClosed = false
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if let window = WindowManager.shared.mainWindow {
+            window.makeKeyAndOrderFront(nil)
+            return true
+        } else if !flag {
+            return true
+        }
+        return true
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        return false
     }
 }
 
@@ -440,6 +471,12 @@ struct AKDRootView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .background(AKDColors.background)
+        }
+        .onAppear {
+            // Zapisz referencję do głównego okna, aby można je było przywrócić
+            // po zamknięciu krzyżykiem i ponownym kliknięciu w ikonę Dock.
+            WindowManager.shared.mainWindow = NSApp.windows.first
+            WindowManager.shared.mainWindow?.isReleasedWhenClosed = false
         }
         .frame(minWidth: 1080, minHeight: 720)
         .background(AKDColors.background)
