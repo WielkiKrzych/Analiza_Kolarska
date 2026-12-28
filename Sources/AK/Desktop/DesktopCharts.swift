@@ -312,20 +312,25 @@ enum AKDChartInteractionMode: String, CaseIterable {
     }
 }
 
+// MARK: - Chart view state (ObservableObject to avoid SwiftUIMacros.StateMacro)
+final class AKDChartViewState: ObservableObject {
+    @Published var selectedIndex: Int? = nil
+    @Published var mode: AKDChartInteractionMode = .readout
+    @Published var xRange: AKDChartXRange? = nil
+    @Published var hiddenSeries: Set<Int> = []
+    @Published var selectionStart: Double? = nil
+    @Published var selectionEnd: Double? = nil
+    @Published var panStartRange: AKDChartXRange? = nil
+    @Published var panStartX: CGFloat? = nil
+    @Published var magnifyStartRange: AKDChartXRange? = nil
+    @Published var exportStatus: String? = nil
+    @Published var exportFailed: Bool = false
+}
+
 struct AKDLineChartView: View {
+    @StateObject private var state = AKDChartViewState()
     let spec: AKDChartSpec
     var height: CGFloat = 300
-    @State private var selectedIndex: Int? = nil
-    @State private var mode: AKDChartInteractionMode = .readout
-    @State private var xRange: AKDChartXRange? = nil
-    @State private var hiddenSeries: Set<Int> = []
-    @State private var selectionStart: Double? = nil
-    @State private var selectionEnd: Double? = nil
-    @State private var panStartRange: AKDChartXRange? = nil
-    @State private var panStartX: CGFloat? = nil
-    @State private var magnifyStartRange: AKDChartXRange? = nil
-    @State private var exportStatus: String? = nil
-    @State private var exportFailed: Bool = false
 
     init(spec: AKDChartSpec, height: CGFloat = 300) {
         self.spec = spec
@@ -346,13 +351,13 @@ struct AKDLineChartView: View {
                     .frame(maxWidth: .infinity, minHeight: height / 2)
             } else {
                 toolbar
-                if let status = exportStatus {
+                if let status = state.exportStatus {
                     Text(status)
                         .font(.caption2)
-                        .foregroundStyle(exportFailed ? AKDColors.bad : AKDColors.good)
+                        .foregroundStyle(state.exportFailed ? AKDColors.bad : AKDColors.good)
                 }
                 GeometryReader { geo in
-                    let layout = AKDChartLayout(spec: spec, size: geo.size, xRange: xRange, hiddenSeries: hiddenSeries)
+                    let layout = AKDChartLayout(spec: spec, size: geo.size, xRange: state.xRange, hiddenSeries: state.hiddenSeries)
                     ZStack(alignment: .topLeading) {
                         Canvas { context, size in
                             AKDChartDrawing.draw(
@@ -360,11 +365,11 @@ struct AKDLineChartView: View {
                                 size: size,
                                 spec: spec,
                                 layout: layout,
-                                selectedIndex: selectedIndex,
+                                selectedIndex: state.selectedIndex,
                                 selectionRange: activeSelectionRange()
                             )
                         }
-                        if let idx = selectedIndex, idx >= 0, idx < spec.x.count {
+                        if let idx = state.selectedIndex, idx >= 0, idx < spec.x.count {
                             tooltipView(index: idx, layout: layout, size: geo.size)
                         }
                     }
@@ -372,11 +377,11 @@ struct AKDLineChartView: View {
                     .onContinuousHover { phase in
                         switch phase {
                         case .active(let location):
-                            if mode == .readout {
+                            if state.mode == .readout {
                                 updateSelection(location: location, layout: layout)
                             }
                         case .ended:
-                            selectedIndex = nil
+                            state.selectedIndex = nil
                         }
                     }
                     .gesture(
@@ -394,7 +399,7 @@ struct AKDLineChartView: View {
                                 handleMagnify(value, layout: layout)
                             }
                             .onEnded { _ in
-                                magnifyStartRange = nil
+                                state.magnifyStartRange = nil
                             }
                     )
                 }
@@ -415,16 +420,16 @@ struct AKDLineChartView: View {
 
     private var visibleRange: AKDChartXRange {
         let full = fullRange
-        return (xRange ?? full).clamped(to: full)
+        return (state.xRange ?? full).clamped(to: full)
     }
 
     private var isZoomed: Bool {
         let full = fullRange
-        return (xRange ?? full).clamped(to: full) != full
+        return (state.xRange ?? full).clamped(to: full) != full
     }
 
     private var interactionHint: String {
-        switch mode {
+        switch state.mode {
         case .readout:
             return "Najedź / przeciągnij, aby odczytać wartości"
         case .rangeSelect:
@@ -477,14 +482,14 @@ struct AKDLineChartView: View {
     }
 
     private func modeButton(_ item: AKDChartInteractionMode) -> some View {
-        let selected = mode == item
+        let selected = state.mode == item
         return Button(action: {
-            mode = item
-            selectedIndex = nil
-            selectionStart = nil
-            selectionEnd = nil
-            panStartRange = nil
-            panStartX = nil
+            state.mode = item
+            state.selectedIndex = nil
+            state.selectionStart = nil
+            state.selectionEnd = nil
+            state.panStartRange = nil
+            state.panStartX = nil
         }) {
             Label(item.title, systemImage: item.icon)
                 .font(.caption2)
@@ -529,7 +534,7 @@ struct AKDLineChartView: View {
             ForEach(Array(spec.series.enumerated()), id: \.offset) { pair in
                 let index = pair.offset
                 let s = pair.element
-                let hidden = hiddenSeries.contains(index)
+                let hidden = state.hiddenSeries.contains(index)
                 Button(action: { toggleSeries(index) }) {
                     HStack(spacing: 5) {
                         RoundedRectangle(cornerRadius: 1.5)
@@ -556,16 +561,16 @@ struct AKDLineChartView: View {
     }
 
     private func toggleSeries(_ index: Int) {
-        if hiddenSeries.contains(index) {
-            hiddenSeries.remove(index)
+        if state.hiddenSeries.contains(index) {
+            state.hiddenSeries.remove(index)
         } else {
-            hiddenSeries.insert(index)
+            state.hiddenSeries.insert(index)
         }
-        selectedIndex = nil
+        state.selectedIndex = nil
     }
 
     private func activeSelectionRange() -> AKDChartXRange? {
-        guard let a = selectionStart, let b = selectionEnd, a.isFinite, b.isFinite else { return nil }
+        guard let a = state.selectionStart, let b = state.selectionEnd, a.isFinite, b.isFinite else { return nil }
         let lo = min(a, b)
         let hi = max(a, b)
         guard hi > lo else { return nil }
@@ -573,7 +578,7 @@ struct AKDLineChartView: View {
     }
 
     private func handleDragChanged(_ value: DragGesture.Value, layout: AKDChartLayout) {
-        switch mode {
+        switch state.mode {
         case .readout:
             updateSelection(location: value.location, layout: layout)
         case .rangeSelect:
@@ -584,14 +589,14 @@ struct AKDLineChartView: View {
     }
 
     private func handleDragEnded(_ value: DragGesture.Value, layout: AKDChartLayout) {
-        switch mode {
+        switch state.mode {
         case .readout:
-            selectedIndex = nil
+            state.selectedIndex = nil
         case .rangeSelect:
             finishRangeSelection(layout: layout)
         case .pan:
-            panStartRange = nil
-            panStartX = nil
+            state.panStartRange = nil
+            state.panStartX = nil
         }
     }
 
@@ -599,55 +604,55 @@ struct AKDLineChartView: View {
         let rect = layout.plotRect
         let px = min(max(location.x, rect.minX), rect.maxX)
         let xv = min(max(layout.pixelToX(px), layout.xMin), layout.xMax)
-        if selectionStart == nil {
-            selectionStart = xv
-            selectedIndex = nil
+        if state.selectionStart == nil {
+            state.selectionStart = xv
+            state.selectedIndex = nil
         }
-        selectionEnd = xv
+        state.selectionEnd = xv
     }
 
     private func finishRangeSelection(layout: AKDChartLayout) {
         defer {
-            selectionStart = nil
-            selectionEnd = nil
-            selectedIndex = nil
+            state.selectionStart = nil
+            state.selectionEnd = nil
+            state.selectedIndex = nil
         }
-        guard let a = selectionStart, let b = selectionEnd else { return }
+        guard let a = state.selectionStart, let b = state.selectionEnd else { return }
         let full = AKDChartXRange(lower: layout.fullXMin, upper: layout.fullXMax)
         let pixelSpan = abs(layout.xToPixel(a) - layout.xToPixel(b))
         guard pixelSpan >= 4,
               let selected = AKDChartXRange.selection(from: a, to: b, within: full) else { return }
         let clamped = selected.clamped(to: full)
-        xRange = clamped == full ? nil : clamped
-        mode = .readout
+        state.xRange = clamped == full ? nil : clamped
+        state.mode = .readout
     }
 
     private func updatePan(location: CGPoint, layout: AKDChartLayout) {
         let full = AKDChartXRange(lower: layout.fullXMin, upper: layout.fullXMax)
-        if panStartRange == nil || panStartX == nil {
-            panStartRange = AKDChartXRange(lower: layout.xMin, upper: layout.xMax)
-            panStartX = location.x
-            selectedIndex = nil
+        if state.panStartRange == nil || state.panStartX == nil {
+            state.panStartRange = AKDChartXRange(lower: layout.xMin, upper: layout.xMax)
+            state.panStartX = location.x
+            state.selectedIndex = nil
         }
-        guard let startRange = panStartRange, let startX = panStartX else { return }
+        guard let startRange = state.panStartRange, let startX = state.panStartX else { return }
         let width = max(1, layout.plotRect.width)
         let deltaX = location.x - startX
         let delta = -Double(deltaX / width) * startRange.span
         let next = startRange.panned(by: delta, within: full)
-        xRange = next == full ? nil : next
+        state.xRange = next == full ? nil : next
     }
 
     private func handleMagnify(_ value: CGFloat, layout: AKDChartLayout) {
         guard value.isFinite, value > 0 else { return }
         let full = AKDChartXRange(lower: layout.fullXMin, upper: layout.fullXMax)
-        let start = magnifyStartRange ?? AKDChartXRange(lower: layout.xMin, upper: layout.xMax)
-        if magnifyStartRange == nil {
-            magnifyStartRange = start
+        let start = state.magnifyStartRange ?? AKDChartXRange(lower: layout.xMin, upper: layout.xMax)
+        if state.magnifyStartRange == nil {
+            state.magnifyStartRange = start
         }
         let anchor = (start.lower + start.upper) / 2
         let next = start.zoomed(by: Double(value), around: anchor, within: full)
-        xRange = next == full ? nil : next
-        selectedIndex = nil
+        state.xRange = next == full ? nil : next
+        state.selectedIndex = nil
     }
 
     private func zoom(by factor: Double) {
@@ -655,23 +660,23 @@ struct AKDLineChartView: View {
         let current = visibleRange
         let center = (current.lower + current.upper) / 2
         let next = current.zoomed(by: factor, around: center, within: full)
-        xRange = next == full ? nil : next
-        selectedIndex = nil
+        state.xRange = next == full ? nil : next
+        state.selectedIndex = nil
         clearDragState()
     }
 
     private func resetZoom() {
-        xRange = nil
-        selectedIndex = nil
+        state.xRange = nil
+        state.selectedIndex = nil
         clearDragState()
     }
 
     private func clearDragState() {
-        selectionStart = nil
-        selectionEnd = nil
-        panStartRange = nil
-        panStartX = nil
-        magnifyStartRange = nil
+        state.selectionStart = nil
+        state.selectionEnd = nil
+        state.panStartRange = nil
+        state.panStartX = nil
+        state.magnifyStartRange = nil
     }
 
     private func formatX(_ value: Double) -> String {
@@ -698,10 +703,10 @@ struct AKDLineChartView: View {
             spec: spec,
             chartHeight: height,
             xRange: isZoomed ? visibleRange : nil,
-            hiddenSeries: hiddenSeries
+            hiddenSeries: state.hiddenSeries
         ) else {
-            exportStatus = "Nie udało się wygenerować pliku PNG."
-            exportFailed = true
+            state.exportStatus = "Nie udało się wygenerować pliku PNG."
+            state.exportFailed = true
             return
         }
         let panel = NSSavePanel()
@@ -710,28 +715,28 @@ struct AKDLineChartView: View {
         panel.allowedContentTypes = [.png]
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let url = panel.url else {
-            exportStatus = nil
-            exportFailed = false
+            state.exportStatus = nil
+            state.exportFailed = false
             return
         }
         do {
             try png.write(to: url, options: .atomic)
-            exportStatus = "Zapisano PNG: \(url.lastPathComponent)"
-            exportFailed = false
+            state.exportStatus = "Zapisano PNG: \(url.lastPathComponent)"
+            state.exportFailed = false
         } catch {
-            exportStatus = "Błąd zapisu PNG: \(error.localizedDescription)"
-            exportFailed = true
+            state.exportStatus = "Błąd zapisu PNG: \(error.localizedDescription)"
+            state.exportFailed = true
         }
     }
 
     private func updateSelection(location: CGPoint, layout: AKDChartLayout) {
         let rect = layout.plotRect
         if location.x < rect.minX - 12 || location.x > rect.maxX + 12 || location.y < rect.minY - 12 || location.y > rect.maxY + 12 {
-            selectedIndex = nil
+            state.selectedIndex = nil
             return
         }
         let xv = layout.pixelToX(location.x)
-        selectedIndex = layout.nearestIndex(spec: spec, targetX: xv)
+        state.selectedIndex = layout.nearestIndex(spec: spec, targetX: xv)
     }
 
     private func tooltipView(index: Int, layout: AKDChartLayout, size: CGSize) -> some View {
@@ -746,7 +751,7 @@ struct AKDLineChartView: View {
                 .font(.caption.bold())
                 .foregroundStyle(AKDColors.textPrimary)
             ForEach(Array(spec.series.enumerated()), id: \.offset) { pair in
-                if !hiddenSeries.contains(pair.offset) {
+                if !state.hiddenSeries.contains(pair.offset) {
                     let s = pair.element
                     let val = index < s.values.count ? s.values[index] : Double.nan
                     HStack(spacing: 5) {
@@ -1072,11 +1077,17 @@ enum AKDChartPNGExporter {
 
 // MARK: - Interactive HR histogram
 
+
+// MARK: - Histogram view state
+final class AKDHistogramViewState: ObservableObject {
+    @Published var selectedBpm: Int? = nil
+}
+
 struct AKDHistogramView: View {
+    @StateObject private var histogramState = AKDHistogramViewState()
     let bins: [AKDHRBin]
     var colorHex: String = "#ef553b"
     var height: CGFloat = 190
-    @State private var selectedBpm: Int? = nil
 
     init(bins: [AKDHRBin], colorHex: String = "#ef553b", height: CGFloat = 190) {
         self.bins = bins
@@ -1106,7 +1117,7 @@ struct AKDHistogramView: View {
                             let h = CGFloat(b.seconds) / CGFloat(maxCount) * plot.height
                             let r = CGRect(x: x, y: plot.maxY - h, width: max(1, barWidth - 1), height: h)
                             let col = Color(akdHex: colorHex)
-                            context.fill(Path(r), with: .color(selectedBpm == b.bpm ? col : col.opacity(0.8)))
+                            context.fill(Path(r), with: .color(histogramState.selectedBpm == b.bpm ? col : col.opacity(0.8)))
                         }
                         context.draw(
                             Text("\(minBpm)").font(.system(size: 9)).foregroundColor(AKDColors.textSecondary),
@@ -1117,7 +1128,7 @@ struct AKDHistogramView: View {
                             at: CGPoint(x: plot.maxX, y: plot.maxY + 4), anchor: .topTrailing
                         )
                     }
-                    if let bpm = selectedBpm, let bin = bins.first(where: { $0.bpm == bpm }) {
+                    if let bpm = histogramState.selectedBpm, let bin = bins.first(where: { $0.bpm == bpm }) {
                         Text("\(bin.bpm) BPM · \(bin.seconds) s")
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(AKDColors.textPrimary)
@@ -1136,7 +1147,7 @@ struct AKDHistogramView: View {
                     case .active(let loc):
                         updateSelection(loc: loc, plot: plot, minBpm: minBpm, maxBpm: maxBpm, barWidth: barWidth)
                     case .ended:
-                        selectedBpm = nil
+                        histogramState.selectedBpm = nil
                     }
                 }
                 .gesture(
@@ -1144,7 +1155,7 @@ struct AKDHistogramView: View {
                         .onChanged { value in
                             updateSelection(loc: value.location, plot: plot, minBpm: minBpm, maxBpm: maxBpm, barWidth: barWidth)
                         }
-                        .onEnded { _ in selectedBpm = nil }
+                        .onEnded { _ in histogramState.selectedBpm = nil }
                 )
             }
             .frame(height: height)
@@ -1153,15 +1164,15 @@ struct AKDHistogramView: View {
 
     private func updateSelection(loc: CGPoint, plot: CGRect, minBpm: Int, maxBpm: Int, barWidth: CGFloat) {
         if loc.x < plot.minX - 4 || loc.x > plot.maxX + 4 {
-            selectedBpm = nil
+            histogramState.selectedBpm = nil
             return
         }
         let idx = Int((loc.x - plot.minX) / max(1, barWidth))
         let bpm = minBpm + idx
         if bpm >= minBpm && bpm <= maxBpm {
-            selectedBpm = bins.first(where: { $0.bpm == bpm })?.bpm
+            histogramState.selectedBpm = bins.first(where: { $0.bpm == bpm })?.bpm
         } else {
-            selectedBpm = nil
+            histogramState.selectedBpm = nil
         }
     }
 }
