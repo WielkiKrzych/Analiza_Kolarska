@@ -4,13 +4,13 @@
 
 Natywna aplikacja na Maca do analizy treningów kolarskich. Wczytaj plik CSV lub TXT, zaznacz fragment wysiłku na wykresie i porównaj zmiany mocy, tętna oraz natlenienia mięśni. Wyniki możesz zapisać jako raport PDF lub dane CSV.
 
-Interfejs (SwiftUI) działa natywnie na macOS. Ciężkie obliczenia analityczne (statystyki, preprocessing, import CSV, filtry fizjologiczne, regresje, curve fitting) zostały przepisane na **Rust** i udostępnione Swift przez warstwę FFI (C ABI). Do analizy plików nie potrzebujesz konta, Pythona ani serwera.
+Interfejs (SwiftUI) działa natywnie na macOS. Ciężkie obliczenia analityczne (statystyki, preprocessing, import CSV, filtry fizjologiczne, regresje, curve fitting) zostały przepisane na **Rust** i udostępnione Swift przez warstwę FFI (C ABI) w formie biblioteki dynamicznej `cdylib`, ładowanej w czasie uruchomienia przez `dlopen`/`dlsym`. Do analizy plików nie potrzebujesz konta, Pythona ani serwera.
 
 ## Wymagania
 
 - **macOS 14 lub nowszy**
 - Narzędzia programistyczne Apple (Swift tools 5.10, Xcode Command Line Tools)
-- **Rust** (cargo 1.70+) — budowanie biblioteki `ak_core`
+- **Rust** (cargo 1.70+) — budowanie biblioteki `ak_core` jako `cdylib`
 
 Sprawdzono na Apple Silicon z Apple Swift 6.4.4, SDK macOS 26.5 i Rust 1.100.1.
 
@@ -23,7 +23,7 @@ bash build.sh
 open .build/AnalizaKolarska.app
 ```
 
-[Skrypt budowania](build.sh) najpierw kompiluje bibliotekę Rust (`cargo build --release` w katalogu `rust/`), potem pakiet Swift w trybie release, dodaje ikonę i podpisuje aplikację lokalnie (ad hoc). Gotowy pakiet `AnalizaKolarska.app` znajdziesz w ukrytym katalogu `.build`.
+[Skrypt budowania](build.sh) najpierw kompiluje bibliotekę Rust (`cargo build --release` w katalogu `rust/`), kopiuje powstałą bibliotekę dynamiczną `libak_core.dylib` do `Sources/AK/Resources/`, a potem kompiluje pakiet Swift w trybie release, dodaje ikonę i podpisuje aplikację lokalnie (ad hoc). Gotowy pakiet `AnalizaKolarska.app` znajdziesz w ukrytym katalogu `.build`.
 
 ## Pierwszy trening
 
@@ -47,11 +47,13 @@ Historia sesji korzysta z SQLite. Domyślny [katalog danych](Sources/AK/History/
 
 ## Architektura (Swift + Rust przez FFI)
 
-| Warstwa | Język | Odpowiedzialność |
-|--------|-------|------------------|
-| Interfejs (UI) | Swift / SwiftUI | Widoki, wykresy, nawigacja, raporty PDF |
-| Logika analityczna | Rust (crate `ak_core`) | Statystyki, preprocessing, import CSV, filtry, regresje, curve fitting |
-| Most (FFI) | C ABI | `Sources/AK/Core/AKCoreFFI.swift` — wywołania Rust z Swift |
+Aplikacja podzielona jest na dwa osobne pakiety, na wzór projektu [Analiza Biegowa](https://github.com/WielkiKrzych/Analiza_Biegowa):
+
+| Warstwa | Język | Forma | Odpowiedzialność |
+|--------|-------|-------|------------------|
+| Interfejs (UI) | Swift / SwiftUI | Pakiet SPM (aplikacja) | Widoki, wykresy, nawigacja, raporty PDF |
+| Logika analityczna | Rust (crate `ak_core`) | `cdylib` (`libak_core.dylib`) | Statystyki, preprocessing, import CSV, filtry, regresje, curve fitting |
+| Most (FFI) | C ABI | `dlopen`/`dlsym` (RustBridge) | Wywołania Rust z Swift w czasie uruchomienia |
 
 Kod Rust znajduje się w katalogu [`rust/`](rust/):
 - `stats.rs` — statystyki NaN-aware, korelacja, regresja liniowa
@@ -61,7 +63,7 @@ Kod Rust znajduje się w katalogu [`rust/`](rust/):
 - `performance.rs` — TTE, regresja, np.interp
 - `physiology.rs` — filtry Butterworth/filtfilt, Savitzky-Golay, curve fitting, find_peaks, gradienty
 
-Wszystkie wywołania obliczeniowe w kodzie Swift idą przez FFI — widoki i logika UI pozostają niezmienione.
+Most FFI jest realizowany przez `RustBridge.swift` (singleton ładujący `libak_core.dylib` przez `dlopen`/`dlsym`) oraz `AKCoreFFI.swift` (funkcje pomocnicze delegujące do mostu). Wszystkie wywołania obliczeniowe w kodzie Swift idą przez FFI — widoki i logika UI pozostają niezmienione.
 
 ## Rozwój i testy
 
