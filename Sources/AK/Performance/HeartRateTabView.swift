@@ -11,7 +11,7 @@ final class AKPerfHeartRateTabViewState: ObservableObject {
 struct AKPerfHeartRateTabView: View {
     let settings: Settings
     private let frame: AKPerfFrame
-    @StateObject private var state = AKPerfHeartRateTabViewState()
+    @StateObject private var state: AKPerfHeartRateTabViewState
 
     init(ride: Ride, settings: Settings) {
         self.settings = settings
@@ -22,8 +22,10 @@ struct AKPerfHeartRateTabView: View {
         let maxTime = AKPerfMath.nanMax(time)
         let startDefault = minTime.isFinite ? AKPerfMath.formatHMS(minTime) : "00:00:00"
         let endDefault = maxTime.isFinite ? AKPerfMath.formatHMS(maxTime) : "00:00:00"
-        state.startText = startDefault
-        state.endText = endDefault
+        let initial = AKPerfHeartRateTabViewState()
+        initial.startText = startDefault
+        initial.endText = endDefault
+        _state = StateObject(wrappedValue: initial)
     }
 
     private var hrAvailable: Bool {

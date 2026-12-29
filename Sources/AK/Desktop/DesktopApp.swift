@@ -515,6 +515,7 @@ struct AKDRootView: View {
                 Performance.view(tab, ride: model.ride, settings: model.settings, onLoad: { r in
                     model.setRide(r)
                 })
+                .id(model.ride.name)
             } else {
                 AKDDropEmptyView(model: model, message: "Wgraj plik CSV / TXT, aby zobaczyć zakładkę \(AKDTabCatalog.label(tab)).")
             }
@@ -524,6 +525,7 @@ struct AKDRootView: View {
                 Physiology.view(tab, ride: model.rideForPhysiologyTab(tab), settings: model.settings, onLoad: { r in
                     model.setRide(r)
                 })
+                .id(model.ride.name)
             } else {
                 AKDDropEmptyView(model: model, message: "Wgraj plik CSV / TXT, aby zobaczyć zakładkę \(AKDTabCatalog.label(tab)).")
             }

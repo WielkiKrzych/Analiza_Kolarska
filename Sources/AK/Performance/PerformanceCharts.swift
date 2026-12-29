@@ -93,7 +93,7 @@ final class AKPerfExpanderState: ObservableObject {
 }
 
 struct AKPerfExpander<Content: View>: View {
-    @StateObject private var state = AKPerfExpanderState()
+    @StateObject private var state: AKPerfExpanderState
     let title: String
     var initiallyExpanded: Bool = false
     let content: () -> Content
@@ -102,7 +102,9 @@ struct AKPerfExpander<Content: View>: View {
         self.title = title
         self.initiallyExpanded = initiallyExpanded
         self.content = content
-        state.isExpanded = initiallyExpanded
+        let initial = AKPerfExpanderState()
+        initial.isExpanded = initiallyExpanded
+        _state = StateObject(wrappedValue: initial)
     }
 
     var body: some View {

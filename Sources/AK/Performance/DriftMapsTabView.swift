@@ -19,7 +19,7 @@ struct AKPerfDriftMapsTabView: View {
     private let overallDrift: AKPerfOverallDrift
     private let overallJSON: String
 
-    @StateObject private var state = AKPerfDriftMapsTabViewState()
+    @StateObject private var state: AKPerfDriftMapsTabViewState
 
     init(ride: Ride, settings: Settings) {
         let session = AKPerfSessionData(ride: ride, settings: settings)
@@ -42,7 +42,9 @@ struct AKPerfDriftMapsTabView: View {
                 defaultPower = min(500.0, max(50.0, Double(Int(median))))
             }
         }
-        state.manualPower = defaultPower
+        let initial = AKPerfDriftMapsTabViewState()
+        initial.manualPower = defaultPower
+        _state = StateObject(wrappedValue: initial)
     }
 
     private func segmentOption(_ index: Int) -> String {

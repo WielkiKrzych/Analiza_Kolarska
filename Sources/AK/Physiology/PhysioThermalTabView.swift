@@ -26,7 +26,7 @@ struct PhysioThermalTabView: View {
     let ride: Ride
     let settings: Settings
     let frame: PhysioFrame
-    @StateObject private var state = PhysioThermalTabViewState()
+    @StateObject private var state: PhysioThermalTabViewState
 
     init(ride: Ride, settings: Settings) {
         self.ride = ride
@@ -35,13 +35,15 @@ struct PhysioThermalTabView: View {
         self.frame = processed
         let decay = PhysioThermal.calculateThermalDecay(processed)
         let initialDecay = decay.isSignificant ? decay.decayPctPerC : -3.0
-        state.cpInput = Self.defaultCP
-        state.ftpInput = Self.defaultFTP
-        state.wPrimeInput = Self.defaultWPrimeKJ
-        state.hrThreshold = Self.defaultHRThreshold
-        state.decayPct = initialDecay
-        state.hrIncrease = Self.defaultHRIncreasePerC
-        state.targetTemp = Self.defaultTargetTemp
+        let initial = PhysioThermalTabViewState()
+        initial.cpInput = Self.defaultCP
+        initial.ftpInput = Self.defaultFTP
+        initial.wPrimeInput = Self.defaultWPrimeKJ
+        initial.hrThreshold = Self.defaultHRThreshold
+        initial.decayPct = initialDecay
+        initial.hrIncrease = Self.defaultHRIncreasePerC
+        initial.targetTemp = Self.defaultTargetTemp
+        _state = StateObject(wrappedValue: initial)
     }
 
     var body: some View {
