@@ -812,7 +812,7 @@ struct PhysioNotesSection: View {
     let notesTitle: String
     let placeholder: String
 
-    @StateObject private var state = PhysioNotesSectionState()
+    @StateObject private var state: PhysioNotesSectionState
     private let store: HistoryTrainingNotes
 
     init(trainingFile: String, metric: String, maxTimeMinutes: Double, notesTitle: String, placeholder: String) {
@@ -824,7 +824,9 @@ struct PhysioNotesSection: View {
         self.notesTitle = notesTitle
         self.placeholder = placeholder
         self.store = HistoryTrainingNotes()
-        state.noteTime = initialMinutes
+        let initial = PhysioNotesSectionState()
+        initial.noteTime = initialMinutes
+        _state = StateObject(wrappedValue: initial)
     }
 
     var body: some View {

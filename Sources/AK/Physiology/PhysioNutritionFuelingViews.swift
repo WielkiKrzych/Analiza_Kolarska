@@ -141,14 +141,16 @@ struct PhysioFuelingTabView: View {
 
     let ride: Ride
     let settings: Settings
-    @StateObject private var state = PhysioFuelingTabViewState()
+    @StateObject private var state: PhysioFuelingTabViewState
 
     init(ride: Ride, settings: Settings) {
         self.ride = ride
         self.settings = settings
-        state.durationHours = Self.defaultDurationHours
-        state.targetPctPercent = Self.defaultIntensityPct
-        state.weight = Self.defaultWeightKg
+        let initial = PhysioFuelingTabViewState()
+        initial.durationHours = Self.defaultDurationHours
+        initial.targetPctPercent = Self.defaultIntensityPct
+        initial.weight = Self.defaultWeightKg
+        _state = StateObject(wrappedValue: initial)
     }
 
     var body: some View {
