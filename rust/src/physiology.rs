@@ -839,9 +839,9 @@ pub fn fit_least_squares(
         for j in 0..m {
             a_mat[j][j] += lambda * jtj[j][j].max(1e-12);
         }
-        let rhs: Vec<f64> = jtr.iter().map(|v| -v).collect();
+        // r = y - f, więc krok Gaussa-Newtona to (JᵀJ)δ = +Jᵀr.
         let mut a_mat_mut = a_mat;
-        let mut rhs_mut = rhs;
+        let mut rhs_mut = jtr;
         match solve_linear_system(&mut a_mat_mut, &mut rhs_mut) {
             Some(delta) => {
                 let mut candidate = vec![0.0; m];
@@ -1165,9 +1165,10 @@ mod tests {
         let y: Vec<f64> = x.iter().map(|v| -2.0 * (-0.1 * v).exp() + 5.0).collect();
         let result = curve_fit_exp(&x, &y);
         assert!(result.is_some());
-        let (a, _b, c) = result.unwrap();
-        assert!((a - (-2.0)).abs() < 1.0);
-        assert!((c - 5.0).abs() < 1.0);
+        let (a, b, c) = result.unwrap();
+        assert!((a - (-2.0)).abs() < 1e-6, "a={a}");
+        assert!((b - (-0.1)).abs() < 1e-6, "b={b}");
+        assert!((c - 5.0).abs() < 1e-6, "c={c}");
     }
 
     #[test]
